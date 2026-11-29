@@ -7,7 +7,7 @@ import { createHmac } from "crypto";
 
 const DEFAULT_KEYWORDS = ["웨딩버틀러", "축의대대행", "축의금대행", "결혼식도우미", "하객도우미"];
 
-function config() {
+export function searchAdConfig() {
   const customerId = (process.env.NAVER_SEARCHAD_CUSTOMER_ID || "").trim();
   const apiKey = (process.env.NAVER_SEARCHAD_API_KEY || "").trim();
   const secret = (process.env.NAVER_SEARCHAD_SECRET || "").trim();
@@ -15,7 +15,7 @@ function config() {
 }
 
 export function searchAdConfigured() {
-  return config() !== null;
+  return searchAdConfig() !== null;
 }
 
 export function trackedKeywords(): string[] {
@@ -39,22 +39,27 @@ const count = (v: unknown): number | null => (typeof v === "number" ? v : null);
 let cache: { at: number; key: string; data: KeywordVolume[] } | null = null;
 const TTL = 6 * 3600_000; // 월간 수치라 자주 바뀌지 않는다
 
-async function fetchChunk(cfg: NonNullable<ReturnType<typeof config>>, keywords: string[]) {
-  const path = "/keywordstool";
+/** 서명한 GET 요청. 서명에는 쿼리 문자열을 넣지 않는다. 광고 상태 조회(src/lib/adStatus.ts)도 이걸 쓴다. */
+export async function searchAdGet<T>(cfg: NonNullable<ReturnType<typeof searchAdConfig>>, path: string, query?: URLSearchParams): Promise<T> {
   const timestamp = String(Date.now());
   const signature = createHmac("sha256", cfg.secret).update(`${timestamp}.GET.${path}`).digest("base64");
-  const qs = new URLSearchParams({ hintKeywords: keywords.join(","), showDetail: "1" });
-  const res = await fetch(`https://api.searchad.naver.com${path}?${qs}`, {
+  const res = await fetch(`https://api.searchad.naver.com${path}${query ? `?${query}` : ""}`, {
     cache: "no-store",
     headers: { "X-Timestamp": timestamp, "X-API-KEY": cfg.apiKey, "X-Customer": cfg.customerId, "X-Signature": signature },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`네이버 검색광고 API 오류(${res.status}): ${(await res.text()).slice(0, 200)}`);
-  const data = (await res.json()) as { keywordList?: { relKeyword: string; monthlyPcQcCnt: unknown; monthlyMobileQcCnt: unknown; compIdx: string }[] };
+  return (await res.json()) as T;
+}
+
+async function fetchChunk(cfg: NonNullable<ReturnType<typeof searchAdConfig>>, keywords: string[]) {
+  const qs = new URLSearchParams({ hintKeywords: keywords.join(","), showDetail: "1" });
+  const data = await searchAdGet<{ keywordList?: { relKeyword: string; monthlyPcQcCnt: unknown; monthlyMobileQcCnt: unknown; compIdx: string }[] }>(cfg, "/keywordstool", qs);
   return data.keywordList ?? [];
 }
 
 export async function keywordVolumes(): Promise<KeywordVolume[]> {
-  const cfg = config();
+  const cfg = searchAdConfig();
   if (!cfg) return [];
   const keywords = trackedKeywords();
   const key = keywords.join(",");
