@@ -6,7 +6,7 @@ import { googleAdsConfigured, googleAdsConfigProblem, googleAdsCampaignStatus } 
 //   네이버 검색광고: NAVER_SEARCHAD_CUSTOMER_ID / NAVER_SEARCHAD_API_KEY / NAVER_SEARCHAD_SECRET (키워드 검색량과 같은 키)
 //   구글 검색광고:  Google 광고 성과 카드와 같은 설정(src/lib/googleAds.ts)
 //   인스타(메타):   META_ADS_ACCESS_TOKEN(시스템 사용자 토큰) / META_AD_ACCOUNT_ID (+ 버전 고정은 META_GRAPH_VERSION)
-//   당근:          DAANGN_ADS_API_KEY — 오픈API 명세를 아직 확인하지 못해 키가 있어도 "조회 준비 중"으로만 보인다.
+//   당근:          DAANGN_ADS_API_KEY / DAANGN_ADS_ADVERTISER_ID (광고 OpenAPI)
 
 export type AdChannelKey = "naver" | "google" | "meta" | "daangn";
 export type AdState = "on" | "off" | "unconfigured" | "pending" | "error";
@@ -208,9 +208,43 @@ async function metaStatus(): Promise<AdChannelStatus> {
 
 // ───────── 당근 ─────────
 
+// 당근 광고 OpenAPI: GET https://ads-openapi.kr.karrotmarket.com/v1/campaigns?pageNumber=1&pageSize=100
+// 헤더 X-API-KEY(키) + X-ADVERTISER-ID(광고주 ID). 응답 { campaigns: CampaignResponseV1[], pagination }.
+// 캠페인 필드 이름은 문서 캡처로 아직 다 확인하지 못해 비슷한 이름을 함께 받는다. liveStatus는 ON / OFF / DELETED.
+interface DaangnCampaign { id?: string | number; campaignId?: string | number; name?: string; campaignName?: string; liveStatus?: string; status?: string; [k: string]: unknown }
+
 async function daangnStatus(): Promise<AdChannelStatus> {
-  if (!env("DAANGN_ADS_API_KEY")) return empty("daangn", "unconfigured", "키 미등록");
-  return empty("daangn", "pending", "키 등록됨 · 조회 준비 중");
+  const key = env("DAANGN_ADS_API_KEY");
+  const advertiser = env("DAANGN_ADS_ADVERTISER_ID").replace(/\D/g, "");
+  if (!key && !advertiser) return empty("daangn", "unconfigured", "키 미등록");
+  if (!key || !advertiser) return empty("daangn", "error", "설정 확인 필요", `${!key ? "DAANGN_ADS_API_KEY" : "DAANGN_ADS_ADVERTISER_ID"}가 비어 있습니다.`);
+  try {
+    const all: DaangnCampaign[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const qs = new URLSearchParams({ pageNumber: String(page), pageSize: "100" });
+      qs.append("liveStatuses", "ON");
+      qs.append("liveStatuses", "OFF");
+      const res = await fetch(`https://ads-openapi.kr.karrotmarket.com/v1/campaigns?${qs}`, {
+        headers: { "X-API-KEY": key, "X-ADVERTISER-ID": advertiser },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`당근 광고 API 오류(${res.status}): ${(await res.text()).slice(0, 200)}`);
+      const body = (await res.json()) as { campaigns?: DaangnCampaign[] };
+      const list = body.campaigns ?? [];
+      all.push(...list);
+      if (list.length < 100) break;
+    }
+    const campaigns = all
+      .filter((c) => String(c.liveStatus ?? c.status ?? "").toUpperCase() !== "DELETED")
+      .map((c) => {
+        const live = String(c.liveStatus ?? c.status ?? "").toUpperCase();
+        return { id: String(c.id ?? c.campaignId ?? ""), name: String(c.name ?? c.campaignName ?? "(이름 없음)"), on: live === "ON", status: live === "ON" ? "노출 중" : live === "OFF" ? "꺼짐" : live || "알 수 없음" };
+      });
+    return finish("daangn", campaigns, null);
+  } catch (e) {
+    return empty("daangn", "error", "조회 실패", errText(e));
+  }
 }
 
 // ───────── 전체 ─────────
