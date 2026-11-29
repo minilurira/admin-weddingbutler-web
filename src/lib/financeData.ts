@@ -5,6 +5,7 @@ import { cashReceivedBy } from "@/lib/cashReceipt";
 import { EXTRA_GUEST_FEE } from "@/lib/pricing";
 import type { FinanceLink } from "@/lib/financeCalc";
 import { parseReceipts } from "@/lib/receipts";
+import { loadBankView } from "@/lib/openbanking";
 import type { FinanceData } from "@/components/FinanceView";
 
 const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -20,13 +21,14 @@ function parsePayments(raw: string): Record<string, string> {
 /** 손익관리·버틀러 관리 두 화면이 함께 쓰는 데이터 */
 export async function loadFinanceData(): Promise<FinanceData> {
   await ensureFinanceTables();
-  const [reservations, cash, costs, butlers, shifts, settings] = await Promise.all([
+  const [reservations, cash, costs, butlers, shifts, settings, bank] = await Promise.all([
     prisma.reservation.findMany({ where: { status: "확정", confirmDate: { not: "" } }, orderBy: { confirmDate: "asc" }, include: { paymentLinks: { where: { status: { in: ["sent", "paid"] } } } } }),
     prisma.financeCash.findMany(),
     prisma.financeCost.findMany({ orderBy: { date: "asc" } }),
     prisma.butler.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.butlerShift.findMany({ orderBy: { date: "asc" } }),
     getFinanceSettings(),
+    loadBankView(),
   ]);
   const cashMap = new Map(cash.map((c) => [c.reservationId, c.amount]));
   // "현금 수령"으로 기록한 돈은 예약의 결제 금액(paidAmount)에 더해져 있어서, 카드에서 빼고 현금으로 센다
@@ -34,6 +36,7 @@ export async function loadFinanceData(): Promise<FinanceData> {
   return {
     today: kstToday(),
     settings,
+    bank,
     reservations: reservations.map((r) => ({
       id: r.id,
       date: r.confirmDate,

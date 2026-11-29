@@ -4,10 +4,11 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
+  addButler, disconnectBank, selectBankAccount, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
+import type { BankView } from "@/lib/openbanking";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
 import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, costOutflowEvents, gradePay, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
@@ -15,6 +16,7 @@ import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT,
 export interface FinanceData {
   today: string;
   settings: { feeRate: number; bankDate: string; bankBalance: number };
+  bank: BankView;
   reservations: { id: string; date: string; couple: string; plan: string; total: number; card: number; paidDate: string; cash: number | null; received: number; links: FinanceLink[] }[];
   costs: { id: string; name: string; amount: number; kind: "once" | "monthly"; date: string; memo: string; payments: Record<string, string>; receipts: Receipt[] }[];
   butlers: { id: string; name: string; grade: string; bankName: string; accountNumber: string; accountHolder: string; phone: string }[];
@@ -26,14 +28,14 @@ const won = (n: number) => Math.round(n).toLocaleString("ko-KR") + "원";
 const md = (d: string) => d.slice(5).replace("-", "/");
 const toInt = (v: string) => Number(v.replace(/[^0-9]/g, "")) || 0;
 
-export default function FinanceView({ data, view = "finance" }: { data: FinanceData; view?: "finance" | "butlers" }) {
+export default function FinanceView({ data, view = "finance", initialTab, bankNotice }: { data: FinanceData; view?: "finance" | "butlers"; initialTab?: Tab; bankNotice?: string }) {
   const butlerView = view === "butlers"; // 버틀러 관리 화면: 버틀러 탭만 보여 준다
   const router = useRouter();
   const toast = useToast();
   const [, startTransition] = useTransition();
   const [month, setMonth] = useState(data.today.slice(0, 7));
   const [range, setRange] = useState<"month" | "all">("month"); // 손익관리: 선택한 달 / 사업 시작부터 지금까지 누적
-  const [tab, setTab] = useState<Tab>(butlerView ? "butler" : "income");
+  const [tab, setTab] = useState<Tab>(butlerView ? "butler" : initialTab ?? "income");
   const [sRes, setSRes] = useState(data.reservations[0]?.id ?? "");
   const [sDate, setSDate] = useState(data.reservations[0]?.date ?? data.today);
   const [editAcct, setEditAcct] = useState(""); // 계좌 입력 중인 버틀러 id
@@ -49,7 +51,8 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   const [payDate, setPayDate] = useState(data.today);
   const [cFiles, setCFiles] = useState<File[]>([]); // 비용 입력: 고른 증빙 파일
   const [cBusy, setCBusy] = useState(false);
-  const [hideTest, setHideTest] = useState(true); // 테스트 거래([TEST]·1,000원 이하)는 기본으로 숨긴다
+  const [hideTest, setHideTest] = useState(true);
+  const [bankBusy, setBankBusy] = useState(false); // 테스트 거래([TEST]·1,000원 이하)는 기본으로 숨긴다
 
   /** 선택한 달(접수일 기준)의 결제를 포트원과 맞춰 본다. 읽기 전용이라 언제 눌러도 안전하다. */
   async function checkRecon() {
@@ -116,19 +119,35 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   const cost = monthly + once + pay, net = income - cost;
   const unpaid = ms.filter((s) => !s.paid);
 
-  /* 통장 잔액 예상: 기준일 이후의 입금·출금만 더해 월말 잔액을 이어서 계산한다.
-     입금 = 카드는 결제일 + 7영업일에 (카드 − 수수료), 현금은 예식일에 (미입력 잔금은 총액−카드로 예상)
-     출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료로 기록한 건은 실제 지급일에, 아직 지급하지 않은 건은 예정일에 나가는 것으로 본다
-     (기준일 전에 이미 지급한 건은 잔액에 반영됐다고 보고 뺀다) */
-  const base = settings.bankDate, bm = base.slice(0, 7);
+  /* 통장 잔액 예상: 사업 첫 기록일 전날 잔액을 0원으로 두고, 그날부터 모든 입금·출금을 날짜순으로 더해 월말 잔액을 이어서 계산한다.
+     입금 = 카드는 결제일 + 7영업일에 (카드 − 수수료, PG 정산 예상), 현금은 예식일에 (미입력 잔금은 총액−카드로 예상)
+     출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료로 기록한 건은 실제 지급일에, 미지급 건은 예정일에 나가되
+     예정일이 이미 지났으면 오늘 나가는 것으로 본다(아직 통장에 있는 돈). 지난 달 말 잔액은 "확정", 이번 달 이후는 "예상". */
+  const today = data.today, todayMonth = today.slice(0, 7);
+  const bizStart = [
+    ...reservations.flatMap((r) => [r.card > 0 ? r.paidDate : "", ...r.links.filter((l) => l.paid).map((l) => l.date)]),
+    ...costs.map((c) => c.date),
+    ...shifts.map((x) => x.date),
+  ].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0] ?? today;
+  const base = (() => { const d = new Date(`${bizStart}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
   type Ev = { date: string; type: "card" | "cash" | "mon" | "one" | "pay"; amount: number; label: string; note?: string };
-  const keys = Array.from({ length: 6 }, (_, i) => {
-    let [y, m] = bm.split("-").map(Number);
-    m += i;
-    while (m > 12) { m -= 12; y++; }
-    return `${y}-${String(m).padStart(2, "0")}`;
-  });
-  // 날짜별 입출금 예정 건. 월별 표와 날짜별 표가 같은 건에서 나오므로 합계가 항상 맞는다.
+  const keys = (() => {
+    // 사업 시작 달부터 (이번 달 + 5개월) 또는 지금 보고 있는 달 중 늦은 달까지
+    let [ly, lm] = todayMonth.split("-").map(Number);
+    lm += 5;
+    while (lm > 12) { lm -= 12; ly++; }
+    const last = [`${ly}-${String(lm).padStart(2, "0")}`, month].sort()[1];
+    const out: string[] = [];
+    let [y, m] = bizStart.slice(0, 7).split("-").map(Number);
+    for (let k = `${y}-${String(m).padStart(2, "0")}`; k <= last && out.length < 240; ) {
+      out.push(k);
+      m++;
+      if (m > 12) { m = 1; y++; }
+      k = `${y}-${String(m).padStart(2, "0")}`;
+    }
+    return out;
+  })();
+  // 날짜별 입출금 건. 월별 표와 날짜별 표가 같은 건에서 나오므로 합계가 항상 맞는다.
   const events: Ev[] = (() => {
     const ev: Ev[] = [];
     for (const r of reservations) {
@@ -141,29 +160,32 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
       const cash = split.cash; // 현금: 예식 당일
       if (r.date > base && keys.includes(r.date.slice(0, 7)) && cash > 0) ev.push({ date: r.date, type: "cash", amount: cash, label: r.couple, note: r.cash !== null ? "현금" : r.received >= cash ? "현금 수령" : "잔금 예상(총액−카드)" });
     }
-    for (const e of costOutflowEvents(costs, keys, base)) ev.push({ date: e.when, type: e.kind === "once" ? "one" : "mon", amount: e.amount, label: e.name });
+    for (const e of costOutflowEvents(costs, keys, base, today)) ev.push({ date: e.when, type: e.kind === "once" ? "one" : "mon", amount: e.amount, label: e.name, note: e.paid ? "지급 완료" : "미지급" });
     for (const x of shifts) {
-      // 버틀러: 미지급은 참석일(기준일 이전이면 기준일)에, 기준일 이후에 지급한 건은 실제 지급일에 나간다
-      const when = x.paid ? x.paidDate : x.date < base ? base : x.date;
-      if ((x.paid ? when > base : true) && keys.includes(when.slice(0, 7))) ev.push({ date: when, type: "pay", amount: shiftTotal(x), label: `${data.butlers.find((b) => b.id === x.butlerId)?.name ?? "버틀러"} 정산`, note: x.paid ? "지급 완료" : "미지급" });
+      // 버틀러: 지급한 건은 실제 지급일에, 미지급은 참석일에(참석일이 지났으면 오늘) 나간다
+      const when = x.paid && x.paidDate ? x.paidDate : x.date < today ? today : x.date;
+      if (when > base && keys.includes(when.slice(0, 7))) ev.push({ date: when, type: "pay", amount: shiftTotal(x), label: `${data.butlers.find((b) => b.id === x.butlerId)?.name ?? "버틀러"} 정산`, note: x.paid ? "지급 완료" : "미지급" });
     }
     return ev.sort((a, b) => a.date.localeCompare(b.date));
   })();
   const projection = (() => {
-    let bal = settings.bankBalance;
+    let bal = 0;
     return keys.map((key) => {
       const ms = events.filter((e) => e.date.startsWith(key));
       const t = (ty: Ev["type"]) => ms.filter((e) => e.type === ty).reduce((a, e) => a + e.amount, 0);
       const card = t("card"), cashIn = t("cash"), mon = t("mon"), one = t("one"), py = t("pay");
+      const open = bal;
       bal += card + cashIn - (mon + one + py);
-      return { m: key, card, cash: cashIn, inc: card + cashIn, mon, one, pay: py, end: bal };
+      return { m: key, open, card, cash: cashIn, inc: card + cashIn, mon, one, pay: py, end: bal, fixed: key < todayMonth };
     });
   })();
-  const [bankMonth, setBankMonth] = useState(""); // 날짜별 표에서 고른 달 (비어 있으면 이번 달 또는 기준월)
-  const dayKey = keys.includes(bankMonth) ? bankMonth : keys.includes(data.today.slice(0, 7)) ? data.today.slice(0, 7) : bm;
+  // 오늘까지 들어오고 나간 것만 더한 현재 예상 잔액 (어느 달을 보든 같다)
+  const nowBalance = events.filter((e) => e.date <= today).reduce((a, e) => a + (e.type === "card" || e.type === "cash" ? e.amount : -e.amount), 0);
+  const [bankMonth, setBankMonth] = useState(""); // 날짜별 표에서 고른 달 (비어 있으면 이번 달)
+  const dayKey = keys.includes(bankMonth) ? bankMonth : keys.includes(todayMonth) ? todayMonth : keys[keys.length - 1];
   const dayRows = (() => {
-    const mi = keys.indexOf(dayKey);
-    const open = mi > 0 ? projection[mi - 1].end : settings.bankBalance; // 그 달 1일 직전 잔액
+    const p = projection.find((x) => x.m === dayKey);
+    const open = p ? p.open : 0; // 그 달 1일 직전 잔액
     const byDay = new Map<string, Ev[]>();
     for (const e of events) if (e.date.startsWith(dayKey)) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
     let bal = open;
@@ -176,8 +198,19 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
     return { open, rows };
   })();
   const curProj = projection.find((p) => p.m === month);
-  const lowest = projection.reduce((a, p) => (p.end < a.end ? p : a), projection[0]);
+  const future = projection.filter((p) => p.m >= todayMonth);
+  const lowest = (future.length ? future : projection).reduce((a, p) => (p.end < a.end ? p : a), (future.length ? future : projection)[0]);
   const maxAbs = Math.max(...projection.map((p) => Math.abs(p.end)), 1);
+  // 실제 통장(오픈뱅킹): 달마다 그 달 마지막 거래 후 잔액(이번 달은 지금 잔액). 거래가 없는 달은 앞 달 잔액을 이어 쓴다. 받은 내역 이전 달은 없음.
+  const bank = data.bank;
+  const actualEnd = (m: string): number | null => {
+    if (m > todayMonth) return null;
+    if (m === todayMonth && bank.balance !== null) return bank.balance;
+    const tx = bank.txns.filter((t) => t.date.slice(0, 7) <= m);
+    if (!tx.length) return null;
+    return tx[tx.length - 1].afterBalance;
+  };
+  const bankDiff = bank.balance !== null ? bank.balance - nowBalance : null;
   /* 사업 기간 누적: 가장 이른 기록(예식일·비용 날짜·참석일)의 달부터 이번 달까지, 달마다 위 이번 달 집계와 같은 식으로 계산해 더한다. */
   const endMonth = data.today.slice(0, 7);
   const startMonth = [...reservations.map((r) => r.date), ...costs.map((c) => c.date), ...shifts.map((x) => x.date)].filter(Boolean).map((d) => d.slice(0, 7)).sort()[0] ?? endMonth;
@@ -254,7 +287,7 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
           <div className="tile"><small>누적 총 비용</small><b className="num">{won(sum("cost"))}</b><span>{startMonth.replace("-", "년 ")}월 ~ {Number(endMonth.slice(5))}월 · {monthRows.length}개월</span></div>
           <div className="tile net"><small>누적 순수익 (실수입 − 비용)</small><b className="num">{won(sum("net"))}</b><span>{sum("income") ? `이익률 ${Math.round((sum("net") / sum("income")) * 100)}%` : "수입 없음"}</span></div>
           <div className="tile"><small>버틀러 미정산 (누적)</small><b className="num">{won(sum("unpaid"))}</b><span>지급 대기 합계</span></div>
-          <div className="tile"><small>이번 달 말 예상 통장 잔액</small><b className={`num ${nowProj && nowProj.end < 0 ? "neg" : ""}`}>{nowProj ? won(nowProj.end) : "-"}</b><span>{nowProj ? `기준일 ${md(base)} 잔액에서 계산` : "기준일 이후 달만 계산"}</span></div>
+          <div className="tile"><small>현재 통장 잔액 (예상)</small><b className={`num ${nowBalance < 0 ? "neg" : ""}`}>{won(nowBalance)}</b><span>{bank.balance !== null ? `실제 ${won(bank.balance)} · 차이 ${bankDiff! >= 0 ? "+" : "−"}${won(Math.abs(bankDiff!))}` : `사업 시작 ${md(bizStart)} 0원부터 계산`}</span></div>
           {companyTile}
         </div>
         <section className="panel">
@@ -277,7 +310,8 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
         <div className="tile"><small>총 비용</small><b className="num">{won(cost)}</b><span>월 {won(monthly)} · 일회성 {won(once)} · 버틀러 {won(pay)}</span></div>
         <div className="tile net"><small>순수익 (실수입 − 비용)</small><b className="num">{won(net)}</b><span>{income ? `이익률 ${Math.round((net / income) * 100)}%` : "수입 없음"}</span></div>
         <div className="tile"><small>버틀러 미정산</small><b className="num">{won(unpaid.reduce((a, s) => a + shiftTotal(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
-        <div className="tile"><small>월말 예상 통장 잔액</small><b className={`num ${curProj && curProj.end < 0 ? "neg" : ""}`}>{curProj ? won(curProj.end) : "-"}</b><span>{curProj ? `기준일 ${md(base)} 잔액에서 계산` : "기준일 이후 달만 계산"}</span></div>
+        <div className="tile"><small>{Number(mm)}월 말 통장 잔액 {curProj?.fixed ? "(확정)" : "(예상)"}</small><b className={`num ${curProj && curProj.end < 0 ? "neg" : ""}`}>{curProj ? won(curProj.end) : "-"}</b><span>{curProj ? `사업 시작 ${md(bizStart)} 0원부터 계산` : "사업 시작 전"}</span></div>
+        <div className="tile"><small>현재 통장 잔액 (예상)</small><b className={`num ${nowBalance < 0 ? "neg" : ""}`}>{won(nowBalance)}</b><span>{bank.balance !== null ? `실제 ${won(bank.balance)} · 차이 ${bankDiff! >= 0 ? "+" : "−"}${won(Math.abs(bankDiff!))}` : `오늘(${md(today)}) 기준`}</span></div>
         <div className="tile net"><small>누적 순이익 (실수입 − 비용)</small><b className="num">{won(cumNet)}</b>
           <span>{cumRows.length ? `${startMonth.replace("-", "년 ")}월 ~ ${startMonth.slice(0, 4) === yy ? "" : `${yy}년 `}${Number(mm)}월 · ${cumRows.length}개월 (이번 달 ${net >= 0 ? "+" : "−"}${won(Math.abs(net))})` : "이 달 이전 기록 없음"}</span></div>
       </div>
@@ -631,48 +665,72 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
 
       {!allView && tab === "bank" && (
         <section className="panel">
-          <div className="box"><h2>통장 잔액 기준</h2>
-            <div className="inline">
-              <div className="field"><label htmlFor="bankDate">기준일 (잔액을 확인한 날)</label>
-                <input id="bankDate" type="date" key={settings.bankDate} defaultValue={settings.bankDate}
-                  onBlur={(e) => { if (e.target.value && e.target.value !== settings.bankDate) run(() => saveSettings({ bankDate: e.target.value }), "기준일을 저장했습니다."); }} /></div>
-              <div className="field"><label htmlFor="bankBal">그날의 통장 잔액(원)</label>
-                <input id="bankBal" inputMode="numeric" key={settings.bankBalance} defaultValue={settings.bankBalance}
-                  onBlur={(e) => { const v = Number(e.target.value.replace(/[^0-9-]/g, "")) || 0; if (v !== settings.bankBalance) run(() => saveSettings({ bankBalance: v }), "잔액을 저장했습니다."); }} /></div>
+          {bankNotice && (
+            <div className={bankNotice === "connected" ? "okbox" : "warnbox"}>
+              {bankNotice === "connected" ? "계좌를 연결했습니다." : bankNotice === "cancelled" ? "계좌 연결을 취소했습니다." : bankNotice === "noconfig" ? "오픈뱅킹 환경변수가 아직 없습니다." : bankNotice === "state" ? "연결 확인 값이 맞지 않습니다. 다시 시도해 주세요." : "계좌 연결에 실패했습니다. 잠시 후 다시 시도해 주세요."}
             </div>
-            <p className="note">기준일 이후의 입금과 출금만 반영합니다. 기준일 전의 매출과 비용은 이미 잔액에 들어 있다고 봅니다. 은행 잔액이 바뀌면 이 두 칸을 새로 입력하세요.</p>
+          )}
+          <div className="box"><h2>실제 통장 <small className="sub">금융결제원 오픈뱅킹{bank.isTest ? " · 테스트" : ""}</small></h2>
+            {!bank.configured && !bank.connected ? (
+              <p className="note" style={{ marginTop: 0 }}>오픈뱅킹 환경변수(OPENBANKING_CLIENT_ID · OPENBANKING_CLIENT_SECRET · OPENBANKING_ORG_CODE · OPENBANKING_API_URL)를 넣으면 계좌를 연결할 수 있어요.</p>
+            ) : !bank.connected ? (
+              <div className="inline"><a className="btn" href="/api/openbanking/connect">계좌 연결</a><p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>금융결제원 화면에서 사업 계좌(대표 명의)의 조회에 동의하면 잔액과 입출금 내역을 매일 아침 자동으로 가져옵니다. 동의는 90일마다 다시 해야 해요.</p></div>
+            ) : (
+              <>
+                <div className="sum" style={{ marginBottom: 12 }}>
+                  <div className="tile"><small>실제 잔액 {bank.isTest && <span className="pill mute">테스트 계좌</span>}</small><b className="num">{bank.balance !== null ? won(bank.balance) : "-"}</b><span>{bank.bankName} {bank.accountMasked}{bank.balanceAt ? ` · ${new Date(bank.balanceAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 기준` : ""}</span></div>
+                  <div className="tile"><small>현재 예상 잔액</small><b className="num">{won(nowBalance)}</b><span>사업 시작 {md(bizStart)} 0원부터 오늘까지</span></div>
+                  <div className="tile net"><small>차이 (실제 − 예상)</small><b className="num">{bankDiff !== null ? `${bankDiff >= 0 ? "+" : "−"}${won(Math.abs(bankDiff))}` : "-"}</b><span>{bankDiff === null ? "잔액을 아직 못 불러왔어요" : Math.abs(bankDiff) < 10000 ? "거의 맞아요" : "아래 내역에서 빠진 입출금을 확인하세요"}</span></div>
+                </div>
+                <div className="inline">
+                  {bank.accounts.length > 1 && (
+                    <div className="field"><label htmlFor="bankAcc">조회 계좌</label>
+                      <select id="bankAcc" value={bank.fintechUseNum} onChange={(e) => run(() => selectBankAccount(e.target.value), "계좌를 바꿨습니다.")}>
+                        {bank.accounts.map((a) => <option key={a.fintechUseNum} value={a.fintechUseNum}>{a.bankName} {a.accountMasked}{a.alias ? ` (${a.alias})` : ""}</option>)}
+                      </select></div>
+                  )}
+                  <button type="button" className="btn" disabled={bankBusy} onClick={async () => { setBankBusy(true); try { toast(await syncBankNow()); router.refresh(); } catch (e) { toast(e instanceof Error ? e.message : "불러오지 못했습니다."); } finally { setBankBusy(false); } }}>{bankBusy ? "불러오는 중…" : "지금 불러오기"}</button>
+                  <a className="btn ghost" href="/api/openbanking/connect">다시 연결</a>
+                  <button type="button" className="del" onClick={() => { if (window.confirm("계좌 연결을 해제할까요? 가져온 내역은 남아 있어요.")) run(() => disconnectBank(), "연결을 해제했습니다."); }}>연결 해제</button>
+                </div>
+                {bank.lastError && <div className="warnbox" style={{ marginTop: 10 }}>최근 불러오기 실패: {bank.lastError}</div>}
+                {bank.expiresAt && new Date(bank.expiresAt).getTime() - Date.now() < 14 * 86400 * 1000 && <div className="warnbox" style={{ marginTop: 10 }}>조회 동의가 {new Date(bank.expiresAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}에 끝나요. [다시 연결]로 연장해 주세요.</div>}
+                <p className="note">매일 아침 6시 30분에 자동으로 불러오고, 마지막으로 불러온 시각은 {bank.lastSyncAt ? new Date(bank.lastSyncAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-"}이에요.{bank.isTest ? " 지금은 금융결제원 테스트베드라 실제 통장이 아닌 테스트 계좌 값이에요." : ""}</p>
+              </>
+            )}
           </div>
           <div className={lowest.end < 0 ? "warnbox" : "okbox"}>
             {lowest.end < 0
               ? `${lowest.m.replace("-", "년 ")}월에 잔액이 부족해질 것으로 예상됩니다 (${won(lowest.end)}). 비용이나 버틀러 정산 시기를 확인하세요.`
-              : `6개월 동안 잔액이 부족해지는 달은 없습니다. 가장 낮은 달은 ${lowest.m.replace("-", "년 ")}월 ${won(lowest.end)}입니다.`}
+              : `앞으로 잔액이 부족해지는 달은 없습니다. 가장 낮은 달은 ${lowest.m.replace("-", "년 ")}월 ${won(lowest.end)}입니다.`}
           </div>
-          <div className="box"><h2>월별 예상 잔액 (6개월)</h2>
+          <div className="box"><h2>월별 통장 잔액 <small className="sub">사업 시작 {md(bizStart)} 0원부터 · 지난 달은 확정, 이번 달부터 예상</small></h2>
             <div className="scroll"><table>
-              <thead><tr><th>월</th><th className="r">카드 입금</th><th className="r">현금 입금</th><th className="r">월 비용</th><th className="r">일회성</th><th className="r">버틀러 정산</th><th className="r">월말 예상 잔액</th></tr></thead>
+              <thead><tr><th>월</th><th className="r">카드 입금</th><th className="r">현금 입금</th><th className="r">월 비용</th><th className="r">일회성</th><th className="r">버틀러 정산</th><th className="r">월말 잔액</th>{bank.connected && <><th className="r">실제 월말 잔액</th><th className="r">차이</th></>}</tr></thead>
               <tbody>
                 {projection.map((p) => (
                   <tr key={p.m}>
-                    <td className="num">{p.m.replace("-", "년 ")}월</td>
+                    <td className="num">{p.m.replace("-", "년 ")}월 <span className={`pill ${p.fixed ? "good" : "mute"}`}>{p.fixed ? "확정" : p.m === todayMonth ? "이번 달" : "예상"}</span></td>
                     <td className="r num">{won(p.card)}</td><td className="r num">{won(p.cash)}</td><td className="r num">{won(p.mon)}</td><td className="r num">{won(p.one)}</td><td className="r num">{won(p.pay)}</td>
                     <td className="r num" style={{ minWidth: 150 }}>
                       <b className={p.end < 0 ? "neg" : ""}>{won(p.end)}</b>
                       <div className="meter"><i style={{ width: `${(Math.abs(p.end) / maxAbs) * 100}%`, ...(p.end < 0 ? { background: "var(--bad)" } : {}) }} /></div>
                     </td>
+                    {bank.connected && (() => { const a = actualEnd(p.m); return <><td className="r num">{a === null ? "-" : won(a)}</td><td className={`r num ${a !== null && a - p.end < 0 ? "neg" : ""}`}>{a === null ? "-" : `${a - p.end >= 0 ? "+" : "−"}${won(Math.abs(a - p.end))}`}</td></>; })()}
                   </tr>
                 ))}
               </tbody>
             </table></div>
-            <p className="note">입금 예정은 카드결제는 결제일 + {CARD_SETTLE_BUSINESS_DAYS}영업일(주말·공휴일 제외)에 수수료를 뗀 금액이, 현금은 예식일에 들어오는 것으로 계산합니다. 아직 입력하지 않은 잔금은 &quot;총액 − 카드결제&quot;로 예상합니다. 결제일은 예약 접수일입니다. 비용과 버틀러 정산은 지급 완료로 기록한 건은 실제 지급일에, 아직 지급하지 않은 건은 예정일(월 비용의 시작일 일자, 일회성 비용의 날짜, 버틀러는 참석한 달)에 나가는 것으로 봅니다. 기준일 전에 이미 지급한 건은 잔액에 반영된 것으로 보고 뺍니다.</p>
+            <p className="note">입금 예정은 카드결제는 결제일 + {CARD_SETTLE_BUSINESS_DAYS}영업일(주말·공휴일 제외)에 수수료를 뗀 금액이, 현금은 예식일에 들어오는 것으로 계산합니다. 아직 입력하지 않은 잔금은 &quot;총액 − 카드결제&quot;로 예상합니다. 결제 링크는 링크로 결제한 날이 결제일입니다. 비용과 버틀러 정산은 지급 완료로 기록한 건은 실제 지급일에, 아직 지급하지 않은 건은 예정일(월 비용의 시작일 일자, 일회성 비용의 날짜, 버틀러는 참석일)에 나가는 것으로 보고, 예정일이 이미 지났는데 미지급이면 오늘 나가는 것으로 봅니다(아직 통장에 있는 돈). 사업 첫 기록일 전날 잔액을 0원으로 두고 계산하므로 사업 시작 전부터 있던 돈이나 대표 개인 입금은 들어 있지 않습니다. 지난 달 비용·정산을 나중에 지급 완료로 기록하면 그 달 확정 잔액도 바뀝니다.</p>
           </div>
-          <div className="box"><h2>날짜별 입금·출금 예정 <small className="sub">통장 내역과 대조용</small></h2>
+          <div className="box"><h2>날짜별 입금·출금 <small className="sub">예상 · 실제 통장 내역과 대조용</small></h2>
             <div className="inline">
               <div className="field"><label htmlFor="bankMonth">달 선택</label>
                 <select id="bankMonth" value={dayKey} onChange={(e) => setBankMonth(e.target.value)}>
                   {keys.map((k) => <option key={k} value={k}>{k.replace("-", "년 ")}월</option>)}
                 </select></div>
             </div>
-            {dayRows.rows.length === 0 ? <p className="note">이 달에는 기준일({md(base)}) 이후 입금·출금 예정이 없습니다.</p> : (
+            {dayRows.rows.length === 0 ? <p className="note">이 달에는 입금·출금 건이 없습니다.</p> : (
               <div className="scroll"><table>
                 <thead><tr><th>날짜</th><th className="r">카드 입금</th><th className="r">현금 입금</th><th className="r">출금</th><th className="r">그날 말 잔액</th><th>내역</th></tr></thead>
                 <tbody>
@@ -693,6 +751,31 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
             )}
             <p className="note">카드 입금은 결제일 + {CARD_SETTLE_BUSINESS_DAYS}영업일에 들어오는 수수료 차감 금액(여러 건이 같은 날이면 합산)입니다. 실제 통장에 찍힌 날짜·금액과 맞춰 보세요. 입금이 하루 늦거나 금액이 다르면 해당 건의 결제일이나 수수료율을 확인하면 됩니다.</p>
           </div>
+          {bank.connected && (() => {
+            const tx = bank.txns.filter((t) => t.date.startsWith(dayKey));
+            const inSum = tx.filter((t) => t.inout === "in").reduce((a, t) => a + t.amount, 0), outSum = tx.filter((t) => t.inout === "out").reduce((a, t) => a + t.amount, 0);
+            return (
+              <div className="box"><h2>실제 입출금 내역 <small className="sub">{dayKey.replace("-", "년 ")}월 · 오픈뱅킹 · 입금 {won(inSum)} · 출금 {won(outSum)}</small></h2>
+                {tx.length === 0 ? <p className="note" style={{ marginTop: 0 }}>이 달에 가져온 거래가 없습니다.</p> : (
+                  <div className="scroll"><table style={{ minWidth: 560 }}>
+                    <thead><tr><th>일시</th><th>적요</th><th className="r">입금</th><th className="r">출금</th><th className="r">거래 후 잔액</th></tr></thead>
+                    <tbody>
+                      {tx.map((t) => (
+                        <tr key={t.id}>
+                          <td className="num" style={{ whiteSpace: "nowrap" }}>{md(t.date)} {t.time.slice(0, 5)}</td>
+                          <td>{t.content || "-"}</td>
+                          <td className="r num">{t.inout === "in" ? won(t.amount) : "-"}</td>
+                          <td className="r num">{t.inout === "out" ? won(t.amount) : "-"}</td>
+                          <td className="r num">{won(t.afterBalance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table></div>
+                )}
+                <p className="note">위 "날짜별 입금·출금" 예상과 나란히 보면서 빠진 비용이나 늦게 들어온 카드 정산을 찾아보세요.</p>
+              </div>
+            );
+          })()}
         </section>
       )}
       {!allView && tab === "recon" && (

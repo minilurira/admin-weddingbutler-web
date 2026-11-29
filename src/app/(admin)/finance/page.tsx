@@ -3,7 +3,7 @@ import FinanceView, { type FinanceData } from "@/components/FinanceView";
 
 export const dynamic = "force-dynamic";
 
-export default async function FinancePage() {
+export default async function FinancePage({ searchParams }: { searchParams: { tab?: string; bank?: string } }) {
   let data: FinanceData | null = null;
   let error = "";
   try {
@@ -15,7 +15,7 @@ export default async function FinancePage() {
 
   return (
     <main style={{ flex: 1, minWidth: 0, padding: "4px clamp(16px, 4vw, 28px) 48px" }}>
-      {data ? <FinanceView data={data} view="finance" /> : <p style={{ color: "#A8416C", fontWeight: 600 }}>{error}</p>}
+      {data ? <FinanceView data={data} view="finance" initialTab={searchParams.tab === "bank" ? "bank" : undefined} bankNotice={searchParams.bank} /> : <p style={{ color: "#A8416C", fontWeight: 600 }}>{error}</p>}
     </main>
   );
 }
