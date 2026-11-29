@@ -307,3 +307,39 @@ model ButlerInvite {
 
   @@index([reservationId])
 }
+
+// 오픈뱅킹(금융결제원) 계좌 연결. 한 행만 쓴다(id = "main"). 토큰은 NEXTAUTH_SECRET 로 암호화해 저장한다.
+// accounts: 사용자 인증으로 받은 계좌 목록 JSON [{fintechUseNum, bankName, accountMasked, alias}]
+model BankLink {
+  id            String    @id
+  accessToken   String
+  refreshToken  String
+  userSeqNo     String
+  expiresAt     DateTime
+  accounts      String    @default("[]")
+  fintechUseNum String    @default("")
+  bankName      String    @default("")
+  accountMasked String    @default("")
+  isTest        Boolean   @default(false)
+  balance       Int?
+  balanceAt     DateTime?
+  lastSyncAt    DateTime?
+  lastError     String    @default("")
+  updatedAt     DateTime  @updatedAt
+}
+
+// 오픈뱅킹으로 가져온 실제 입출금 내역. id 는 계좌·일시·금액·거래 후 잔액으로 만든 고유값(다시 가져와도 중복되지 않는다).
+model BankTxn {
+  id            String   @id
+  fintechUseNum String
+  date          String
+  time          String
+  inout         String
+  amount        Int
+  afterBalance  Int
+  content       String   @default("")
+  tranType      String   @default("")
+  createdAt     DateTime @default(now())
+
+  @@index([date])
+}

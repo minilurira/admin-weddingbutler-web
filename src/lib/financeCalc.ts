@@ -124,13 +124,15 @@ export const ownerPay = (name: keyof typeof OWNER_SPLIT): number => splitOwnerPa
 /**
  * 통장 잔액 예상용 비용 출금(건별): 비용의 각 지급 건(월 비용은 시작월부터 마지막 달까지 달마다, 일회성은 한 번)이 나가는 날을
  * 정하고(지급 완료면 실제 지급일, 아니면 예정일) 기준일 이후이고 keys 안의 달에 속한 건만 돌려준다.
+ * today를 주면 예정일이 이미 지났는데 아직 지급하지 않은 건은 today에 나가는 것으로 본다(아직 통장에 있는 돈).
  */
 export function costOutflowEvents(
   costs: readonly { kind: string; name?: string; amount: number; date: string; payments: Record<string, string> }[],
   keys: readonly string[],
   base: string,
-): { when: string; amount: number; kind: "once" | "monthly"; name: string }[] {
-  const out: { when: string; amount: number; kind: "once" | "monthly"; name: string }[] = [];
+  today?: string,
+): { when: string; amount: number; kind: "once" | "monthly"; name: string; paid: boolean }[] {
+  const out: { when: string; amount: number; kind: "once" | "monthly"; name: string; paid: boolean }[] = [];
   const last = keys[keys.length - 1];
   for (const x of costs) {
     const months: string[] = [];
@@ -143,8 +145,10 @@ export function costOutflowEvents(
       }
     }
     for (const mk of months) {
-      const when = x.payments[mk] ?? (x.kind === "once" ? x.date : `${mk}-${x.date.slice(8)}`);
-      if (when > base && keys.includes(when.slice(0, 7))) out.push({ when, amount: x.amount, kind: x.kind === "once" ? "once" : "monthly", name: x.name ?? "비용" });
+      const paid = x.payments[mk] !== undefined;
+      let when = x.payments[mk] ?? (x.kind === "once" ? x.date : `${mk}-${x.date.slice(8)}`);
+      if (!paid && today && when < today) when = today;
+      if (when > base && keys.includes(when.slice(0, 7))) out.push({ when, amount: x.amount, kind: x.kind === "once" ? "once" : "monthly", name: x.name ?? "비용", paid });
     }
   }
   return out;

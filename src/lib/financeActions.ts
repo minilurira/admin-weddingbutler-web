@@ -9,6 +9,7 @@ import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
 import { gradePay, isButlerGrade } from "@/lib/financeCalc";
+import { disconnect as obDisconnect, selectAccount as obSelect, syncBank } from "@/lib/openbanking";
 import { RECEIPT_MAX_FILES, RECEIPT_PATH, createReceiptUploads, parseReceipts, receiptExists, removeReceipts, signReceiptUrls, type Receipt } from "@/lib/receipts";
 
 async function guard() {
@@ -341,4 +342,27 @@ export async function runReconciliation(month: string): Promise<ReconcileResult>
     rows,
     failed: data.failed ?? [],
   };
+}
+
+/** 손익관리 > 통장 잔액: 오픈뱅킹으로 잔액·거래내역을 지금 불러온다. */
+export async function syncBankNow() {
+  await guard();
+  const r = await syncBank();
+  done();
+  if (!r.ok) throw new Error(r.message);
+  return r.message;
+}
+
+export async function selectBankAccount(fintechUseNum: string) {
+  await guard();
+  await obSelect(String(fintechUseNum));
+  const r = await syncBank();
+  done();
+  return r.message;
+}
+
+export async function disconnectBank() {
+  await guard();
+  await obDisconnect();
+  done();
 }
