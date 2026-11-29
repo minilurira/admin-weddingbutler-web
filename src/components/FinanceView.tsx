@@ -181,23 +181,29 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   /* 사업 기간 누적: 가장 이른 기록(예식일·비용 날짜·참석일)의 달부터 이번 달까지, 달마다 위 이번 달 집계와 같은 식으로 계산해 더한다. */
   const endMonth = data.today.slice(0, 7);
   const startMonth = [...reservations.map((r) => r.date), ...costs.map((c) => c.date), ...shifts.map((x) => x.date)].filter(Boolean).map((d) => d.slice(0, 7)).sort()[0] ?? endMonth;
-  const monthRows = (() => {
-    const out: { m: string; gross: number; fee: number; income: number; cost: number; net: number; unpaid: number }[] = [];
+  const rowsUntil = (last: string) => {
+    const out: { m: string; gross: number; fee: number; income: number; cost: number; net: number; unpaid: number; cum: number }[] = [];
     let [y, m] = startMonth.split("-").map(Number);
-    for (; `${y}-${String(m).padStart(2, "0")}` <= endMonth; m++) {
+    let cum = 0; // 사업 시작부터 그 달까지 누적 순이익
+    for (; `${y}-${String(m).padStart(2, "0")}` <= last; m++) {
       if (m > 12) { m = 1; y++; }
       const key = `${y}-${String(m).padStart(2, "0")}`;
-      if (key > endMonth) break;
+      if (key > last) break;
       const rm = reservations.filter((r) => r.date.startsWith(key));
       const g = rm.reduce((a, r) => a + r.card + (r.cash ?? r.received), 0), f = rm.reduce((a, r) => a + feeOf(r.card), 0);
       const mon = costs.filter((c) => c.kind === "monthly" && c.date.slice(0, 7) <= key).reduce((a, c) => a + c.amount, 0);
       const one = costs.filter((c) => c.kind === "once" && c.date.startsWith(key)).reduce((a, c) => a + c.amount, 0);
       const sm = shifts.filter((x) => x.date.startsWith(key));
       const p = sm.reduce((a, x) => a + shiftTotal(x), 0);
-      out.push({ m: key, gross: g, fee: f, income: g - f, cost: mon + one + p, net: g - f - mon - one - p, unpaid: sm.filter((x) => !x.paid).reduce((a, x) => a + shiftTotal(x), 0) });
+      cum += g - f - mon - one - p;
+      out.push({ m: key, gross: g, fee: f, income: g - f, cost: mon + one + p, net: g - f - mon - one - p, unpaid: sm.filter((x) => !x.paid).reduce((a, x) => a + shiftTotal(x), 0), cum });
     }
     return out;
-  })();
+  };
+  const monthRows = rowsUntil(endMonth);
+  // 월별 보기: 사업 시작부터 선택한 달까지 누적 순이익 (선택한 달이 이번 달 이후여도 그 달까지 계산)
+  const cumRows = month > endMonth ? rowsUntil(month) : monthRows.filter((r) => r.m <= month);
+  const cumNet = cumRows.length ? cumRows[cumRows.length - 1].cum : 0;
   const sum = (k: "gross" | "fee" | "income" | "cost" | "net" | "unpaid") => monthRows.reduce((a, r) => a + r[k], 0);
   const allView = !butlerView && range === "all";
   // 회사 자체 수익은 월별·누적 보기 모두에서 예정 예약까지 포함한 누적 금액을 보여 준다
@@ -253,14 +259,14 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
         </div>
         <section className="panel">
           <div className="box"><h2>월별 손익 <small className="sub">{startMonth.replace("-", "년 ")}월부터 · 가장 이른 결제·비용·참석 기록을 사업 시작으로 봅니다</small></h2>
-            <div className="scroll"><table style={{ minWidth: 640 }}>
-              <thead><tr><th>월</th><th className="r">매출</th><th className="r">카드수수료</th><th className="r">실수입</th><th className="r">비용</th><th className="r">순수익</th></tr></thead>
+            <div className="scroll"><table style={{ minWidth: 760 }}>
+              <thead><tr><th>월</th><th className="r">매출</th><th className="r">카드수수료</th><th className="r">실수입</th><th className="r">비용</th><th className="r">순수익</th><th className="r">누적 순이익</th></tr></thead>
               <tbody>
                 {monthRows.map((r) => (
-                  <tr key={r.m}><td className="num">{r.m.replace("-", "년 ")}월</td><td className="r num">{won(r.gross)}</td><td className="r num">−{won(r.fee)}</td><td className="r num">{won(r.income)}</td><td className="r num">{won(r.cost)}</td><td className={`r num ${r.net < 0 ? "neg" : ""}`}><b>{won(r.net)}</b></td></tr>
+                  <tr key={r.m}><td className="num">{r.m.replace("-", "년 ")}월</td><td className="r num">{won(r.gross)}</td><td className="r num">−{won(r.fee)}</td><td className="r num">{won(r.income)}</td><td className="r num">{won(r.cost)}</td><td className={`r num ${r.net < 0 ? "neg" : ""}`}><b>{won(r.net)}</b></td><td className={`r num ${r.cum < 0 ? "neg" : ""}`}>{won(r.cum)}</td></tr>
                 ))}
               </tbody>
-              <tfoot><tr><td>누적 합계</td><td className="r num">{won(sum("gross"))}</td><td className="r num">−{won(sum("fee"))}</td><td className="r num">{won(sum("income"))}</td><td className="r num">{won(sum("cost"))}</td><td className={`r num ${sum("net") < 0 ? "neg" : ""}`}><b>{won(sum("net"))}</b></td></tr></tfoot>
+              <tfoot><tr><td>누적 합계</td><td className="r num">{won(sum("gross"))}</td><td className="r num">−{won(sum("fee"))}</td><td className="r num">{won(sum("income"))}</td><td className="r num">{won(sum("cost"))}</td><td className={`r num ${sum("net") < 0 ? "neg" : ""}`}><b>{won(sum("net"))}</b></td><td /></tr></tfoot>
             </table></div>
           </div>
         </section>
@@ -272,7 +278,8 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
         <div className="tile net"><small>순수익 (실수입 − 비용)</small><b className="num">{won(net)}</b><span>{income ? `이익률 ${Math.round((net / income) * 100)}%` : "수입 없음"}</span></div>
         <div className="tile"><small>버틀러 미정산</small><b className="num">{won(unpaid.reduce((a, s) => a + shiftTotal(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
         <div className="tile"><small>월말 예상 통장 잔액</small><b className={`num ${curProj && curProj.end < 0 ? "neg" : ""}`}>{curProj ? won(curProj.end) : "-"}</b><span>{curProj ? `기준일 ${md(base)} 잔액에서 계산` : "기준일 이후 달만 계산"}</span></div>
-        {companyTile}
+        <div className="tile net"><small>누적 순이익 (실수입 − 비용)</small><b className="num">{won(cumNet)}</b>
+          <span>{cumRows.length ? `${startMonth.replace("-", "년 ")}월 ~ ${startMonth.slice(0, 4) === yy ? "" : `${yy}년 `}${Number(mm)}월 · ${cumRows.length}개월 (이번 달 ${net >= 0 ? "+" : "−"}${won(Math.abs(net))})` : "이 달 이전 기록 없음"}</span></div>
       </div>
       )}
 
