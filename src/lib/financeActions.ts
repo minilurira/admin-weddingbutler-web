@@ -9,7 +9,7 @@ import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
 import { gradePay, isButlerGrade } from "@/lib/financeCalc";
-import { disconnect as obDisconnect, selectAccount as obSelect, syncBank } from "@/lib/openbanking";
+import { bankManageUrl, syncBank } from "@/lib/bankSync";
 import { RECEIPT_MAX_FILES, RECEIPT_PATH, createReceiptUploads, parseReceipts, receiptExists, removeReceipts, signReceiptUrls, type Receipt } from "@/lib/receipts";
 
 async function guard() {
@@ -344,7 +344,7 @@ export async function runReconciliation(month: string): Promise<ReconcileResult>
   };
 }
 
-/** 손익관리 > 통장 잔액: 오픈뱅킹으로 잔액·거래내역을 지금 불러온다. */
+/** 손익관리 > 통장 잔액: 팝빌로 잔액·거래내역을 지금 불러온다. */
 export async function syncBankNow() {
   await guard();
   const r = await syncBank();
@@ -353,16 +353,8 @@ export async function syncBankNow() {
   return r.message;
 }
 
-export async function selectBankAccount(fintechUseNum: string) {
+/** 팝빌 계좌 관리 화면 주소(계좌 등록·빠른조회 비밀번호·정액제). 30초 안에 열어야 한다. */
+export async function bankManageLink() {
   await guard();
-  await obSelect(String(fintechUseNum));
-  const r = await syncBank();
-  done();
-  return r.message;
-}
-
-export async function disconnectBank() {
-  await guard();
-  await obDisconnect();
-  done();
+  return bankManageUrl();
 }

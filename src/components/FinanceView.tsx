@@ -4,11 +4,11 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, disconnectBank, selectBankAccount, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
+  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
-import type { BankView } from "@/lib/openbanking";
+import type { BankView } from "@/lib/bankSync";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
 import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, costOutflowEvents, gradePay, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
@@ -28,7 +28,7 @@ const won = (n: number) => Math.round(n).toLocaleString("ko-KR") + "원";
 const md = (d: string) => d.slice(5).replace("-", "/");
 const toInt = (v: string) => Number(v.replace(/[^0-9]/g, "")) || 0;
 
-export default function FinanceView({ data, view = "finance", initialTab, bankNotice }: { data: FinanceData; view?: "finance" | "butlers"; initialTab?: Tab; bankNotice?: string }) {
+export default function FinanceView({ data, view = "finance", initialTab }: { data: FinanceData; view?: "finance" | "butlers"; initialTab?: Tab }) {
   const butlerView = view === "butlers"; // 버틀러 관리 화면: 버틀러 탭만 보여 준다
   const router = useRouter();
   const toast = useToast();
@@ -201,7 +201,7 @@ export default function FinanceView({ data, view = "finance", initialTab, bankNo
   const future = projection.filter((p) => p.m >= todayMonth);
   const lowest = (future.length ? future : projection).reduce((a, p) => (p.end < a.end ? p : a), (future.length ? future : projection)[0]);
   const maxAbs = Math.max(...projection.map((p) => Math.abs(p.end)), 1);
-  // 실제 통장(오픈뱅킹): 달마다 그 달 마지막 거래 후 잔액(이번 달은 지금 잔액). 거래가 없는 달은 앞 달 잔액을 이어 쓴다. 받은 내역 이전 달은 없음.
+  // 실제 통장(팝빌): 달마다 그 달 마지막 거래 후 잔액(이번 달은 지금 잔액). 거래가 없는 달은 앞 달 잔액을 이어 쓴다. 받은 내역 이전 달은 없음.
   const bank = data.bank;
   const actualEnd = (m: string): number | null => {
     if (m > todayMonth) return null;
@@ -665,37 +665,25 @@ export default function FinanceView({ data, view = "finance", initialTab, bankNo
 
       {!allView && tab === "bank" && (
         <section className="panel">
-          {bankNotice && (
-            <div className={bankNotice === "connected" ? "okbox" : "warnbox"}>
-              {bankNotice === "connected" ? "계좌를 연결했습니다." : bankNotice === "cancelled" ? "계좌 연결을 취소했습니다." : bankNotice === "noconfig" ? "오픈뱅킹 환경변수가 아직 없습니다." : bankNotice === "state" ? "연결 확인 값이 맞지 않습니다. 다시 시도해 주세요." : "계좌 연결에 실패했습니다. 잠시 후 다시 시도해 주세요."}
-            </div>
-          )}
-          <div className="box"><h2>실제 통장 <small className="sub">금융결제원 오픈뱅킹{bank.isTest ? " · 테스트" : ""}</small></h2>
-            {!bank.configured && !bank.connected ? (
-              <p className="note" style={{ marginTop: 0 }}>오픈뱅킹 환경변수(OPENBANKING_CLIENT_ID · OPENBANKING_CLIENT_SECRET · OPENBANKING_ORG_CODE · OPENBANKING_API_URL)를 넣으면 계좌를 연결할 수 있어요.</p>
-            ) : !bank.connected ? (
-              <div className="inline"><a className="btn" href="/api/openbanking/connect">계좌 연결</a><p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>금융결제원 화면에서 사업 계좌(대표 명의)의 조회에 동의하면 잔액과 입출금 내역을 매일 아침 자동으로 가져옵니다. 동의는 90일마다 다시 해야 해요.</p></div>
+          <div className="box"><h2>실제 통장 <small className="sub">팝빌 계좌조회{bank.isTest ? " · 테스트" : ""}</small></h2>
+            {!bank.configured ? (
+              <p className="note" style={{ marginTop: 0 }}>팝빌 환경변수(POPBILL_LINK_ID · POPBILL_SECRET_KEY · POPBILL_CORP_NUM · POPBILL_BANK_CODE · POPBILL_ACCOUNT_NUMBER)를 넣으면 사업 계좌의 잔액과 입출금 내역을 불러올 수 있어요.</p>
             ) : (
               <>
-                <div className="sum" style={{ marginBottom: 12 }}>
-                  <div className="tile"><small>실제 잔액 {bank.isTest && <span className="pill mute">테스트 계좌</span>}</small><b className="num">{bank.balance !== null ? won(bank.balance) : "-"}</b><span>{bank.bankName} {bank.accountMasked}{bank.balanceAt ? ` · ${new Date(bank.balanceAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 기준` : ""}</span></div>
-                  <div className="tile"><small>현재 예상 잔액</small><b className="num">{won(nowBalance)}</b><span>사업 시작 {md(bizStart)} 0원부터 오늘까지</span></div>
-                  <div className="tile net"><small>차이 (실제 − 예상)</small><b className="num">{bankDiff !== null ? `${bankDiff >= 0 ? "+" : "−"}${won(Math.abs(bankDiff))}` : "-"}</b><span>{bankDiff === null ? "잔액을 아직 못 불러왔어요" : Math.abs(bankDiff) < 10000 ? "거의 맞아요" : "아래 내역에서 빠진 입출금을 확인하세요"}</span></div>
-                </div>
+                {bank.connected && (
+                  <div className="sum" style={{ marginBottom: 12 }}>
+                    <div className="tile"><small>실제 잔액 {bank.isTest && <span className="pill mute">테스트</span>}</small><b className="num">{bank.balance !== null ? won(bank.balance) : "-"}</b><span>{bank.bankName} {bank.accountMasked}{bank.balanceAt ? ` · ${new Date(bank.balanceAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 기준` : ""}</span></div>
+                    <div className="tile"><small>현재 예상 잔액</small><b className="num">{won(nowBalance)}</b><span>사업 시작 {md(bizStart)} 0원부터 오늘까지</span></div>
+                    <div className="tile net"><small>차이 (실제 − 예상)</small><b className="num">{bankDiff !== null ? `${bankDiff >= 0 ? "+" : "−"}${won(Math.abs(bankDiff))}` : "-"}</b><span>{bankDiff === null ? "잔액을 아직 못 불러왔어요" : Math.abs(bankDiff) < 10000 ? "거의 맞아요" : "아래 내역에서 빠진 입출금을 확인하세요"}</span></div>
+                  </div>
+                )}
                 <div className="inline">
-                  {bank.accounts.length > 1 && (
-                    <div className="field"><label htmlFor="bankAcc">조회 계좌</label>
-                      <select id="bankAcc" value={bank.fintechUseNum} onChange={(e) => run(() => selectBankAccount(e.target.value), "계좌를 바꿨습니다.")}>
-                        {bank.accounts.map((a) => <option key={a.fintechUseNum} value={a.fintechUseNum}>{a.bankName} {a.accountMasked}{a.alias ? ` (${a.alias})` : ""}</option>)}
-                      </select></div>
-                  )}
-                  <button type="button" className="btn" disabled={bankBusy} onClick={async () => { setBankBusy(true); try { toast(await syncBankNow()); router.refresh(); } catch (e) { toast(e instanceof Error ? e.message : "불러오지 못했습니다."); } finally { setBankBusy(false); } }}>{bankBusy ? "불러오는 중…" : "지금 불러오기"}</button>
-                  <a className="btn ghost" href="/api/openbanking/connect">다시 연결</a>
-                  <button type="button" className="del" onClick={() => { if (window.confirm("계좌 연결을 해제할까요? 가져온 내역은 남아 있어요.")) run(() => disconnectBank(), "연결을 해제했습니다."); }}>연결 해제</button>
+                  <button type="button" className="btn" disabled={bankBusy} onClick={async () => { setBankBusy(true); try { toast(await syncBankNow()); router.refresh(); } catch (e) { toast(e instanceof Error ? e.message : "불러오지 못했습니다."); router.refresh(); } finally { setBankBusy(false); } }}>{bankBusy ? "불러오는 중…" : bank.connected ? "지금 불러오기" : "처음 불러오기"}</button>
+                  <button type="button" className="btn ghost" onClick={async () => { const w = window.open("", "_blank"); try { const u = await bankManageLink(); if (w) w.location.href = u; else window.location.href = u; } catch (e) { w?.close(); toast(e instanceof Error ? e.message : "팝빌 화면을 열지 못했습니다."); } }}>팝빌 계좌 관리</button>
+                  {!bank.connected && <p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>{bank.bankName} {bank.accountMasked} 계좌를 팝빌에 등록하고 정액제를 신청한 뒤 [처음 불러오기]를 눌러 주세요. 최근 90일 내역을 가져와요.</p>}
                 </div>
                 {bank.lastError && <div className="warnbox" style={{ marginTop: 10 }}>최근 불러오기 실패: {bank.lastError}</div>}
-                {bank.expiresAt && new Date(bank.expiresAt).getTime() - Date.now() < 14 * 86400 * 1000 && <div className="warnbox" style={{ marginTop: 10 }}>조회 동의가 {new Date(bank.expiresAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}에 끝나요. [다시 연결]로 연장해 주세요.</div>}
-                <p className="note">매일 아침 6시 30분에 자동으로 불러오고, 마지막으로 불러온 시각은 {bank.lastSyncAt ? new Date(bank.lastSyncAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-"}이에요.{bank.isTest ? " 지금은 금융결제원 테스트베드라 실제 통장이 아닌 테스트 계좌 값이에요." : ""}</p>
+                {bank.connected && <p className="note">매일 아침 6시 30분에 자동으로 불러오고, 마지막으로 불러온 시각은 {bank.lastSyncAt ? new Date(bank.lastSyncAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-"}이에요. 실제 잔액은 가장 최근 거래의 거래 후 잔액이에요.{bank.isTest ? " 지금은 팝빌 테스트 환경이라 실제 통장 값이 아닐 수 있어요." : ""}</p>}
               </>
             )}
           </div>
@@ -755,7 +743,7 @@ export default function FinanceView({ data, view = "finance", initialTab, bankNo
             const tx = bank.txns.filter((t) => t.date.startsWith(dayKey));
             const inSum = tx.filter((t) => t.inout === "in").reduce((a, t) => a + t.amount, 0), outSum = tx.filter((t) => t.inout === "out").reduce((a, t) => a + t.amount, 0);
             return (
-              <div className="box"><h2>실제 입출금 내역 <small className="sub">{dayKey.replace("-", "년 ")}월 · 오픈뱅킹 · 입금 {won(inSum)} · 출금 {won(outSum)}</small></h2>
+              <div className="box"><h2>실제 입출금 내역 <small className="sub">{dayKey.replace("-", "년 ")}월 · 팝빌 · 입금 {won(inSum)} · 출금 {won(outSum)}</small></h2>
                 {tx.length === 0 ? <p className="note" style={{ marginTop: 0 }}>이 달에 가져온 거래가 없습니다.</p> : (
                   <div className="scroll"><table style={{ minWidth: 560 }}>
                     <thead><tr><th>일시</th><th>적요</th><th className="r">입금</th><th className="r">출금</th><th className="r">거래 후 잔액</th></tr></thead>

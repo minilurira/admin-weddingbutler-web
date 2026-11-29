@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { syncBank } from "@/lib/openbanking";
+import { syncBank } from "@/lib/bankSync";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
