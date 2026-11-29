@@ -46,7 +46,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
           (e: unknown) => ({ data: [] as KeywordVolume[], error: e instanceof Error ? e.message : String(e) })
         )
       : Promise.resolve({ data: [] as KeywordVolume[], error: null as string | null }),
-    adStatuses(),
+    adStatuses(true), // 새로고침할 때마다 매체에서 바로 조회
   ]);
 
   const g = ga.data;
