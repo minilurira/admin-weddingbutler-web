@@ -14,8 +14,8 @@ export function GoogleAdsCard({ data, error, label, days }: { data: GoogleAdsDat
         <Notice>
           {error ?? (
             <>
-              <b>Google 광고가 아직 연결되지 않았습니다.</b> 어드민 Vercel 환경변수에 <code>GOOGLE_ADS_CUSTOMER_ID</code>(광고 계정 번호)와{" "}
-              <code>GOOGLE_ADS_SERVICE_ACCOUNT_JSON</code>(서비스 계정 키 파일 내용 전체)을 넣고 다시 배포하면 광고 성과가 보입니다.
+              <b>Google 광고가 아직 연결되지 않았습니다.</b> 어드민 Vercel 환경변수에 <code>GOOGLE_ADS_CUSTOMER_ID</code>(광고 계정 번호),{" "}
+              <code>GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL</code>, <code>GOOGLE_ADS_WIF_PROVIDER</code>를 넣고 다시 배포하면 광고 성과가 보입니다.
             </>
           )}
         </Notice>

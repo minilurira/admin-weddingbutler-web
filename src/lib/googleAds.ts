@@ -1,35 +1,46 @@
-import { parseServiceAccount, serviceAccountToken } from "@/lib/googleAuth";
+import { impersonatedToken } from "@/lib/vercelGcpAuth";
 import { summarizeAds, type AdsRow, type AdsSummary } from "@/lib/googleAdsStats";
 
-// Google 광고 성과 조회(읽기 전용). 서비스 계정을 Google 광고 계정의 "읽기 전용" 사용자로 추가해 둔다.
-// 환경변수: GOOGLE_ADS_CUSTOMER_ID(광고 계정 번호 10자리, - 는 있어도 됨), GOOGLE_ADS_SERVICE_ACCOUNT_JSON(키 파일 내용 전체)
+// Google 광고 성과 조회(읽기 전용). 서비스 계정을 Google 광고 계정의 "읽기 전용" 사용자로 추가해 두고,
+// 키 파일 없이 Vercel OIDC로 그 서비스 계정 토큰을 받는다(src/lib/vercelGcpAuth.ts).
+// 환경변수(비밀 아님): GOOGLE_ADS_CUSTOMER_ID(광고 계정 번호 10자리), GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL,
+//   GOOGLE_ADS_WIF_PROVIDER(projects/번호/locations/global/workloadIdentityPools/풀/providers/제공업체)
 // 개발자 토큰은 2026-09-09부터 쓰지 않는다(접근 권한은 서비스 계정이 속한 Cloud 프로젝트에 붙는다).
 
 const VERSION = "v26";
+const PROVIDER = /^projects\/\d+\/locations\/global\/workloadIdentityPools\/[a-z0-9-]+\/providers\/[a-z0-9-]+$/;
 
 export interface AdsCampaign { name: string; status: string }
 
+function env() {
+  return {
+    customerId: (process.env.GOOGLE_ADS_CUSTOMER_ID || "").replace(/[^0-9]/g, ""),
+    email: (process.env.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL || "").trim(),
+    // 콘솔에서 복사한 "//iam.googleapis.com/..." 나 "https://iam.googleapis.com/..." 형태도 받는다
+    provider: (process.env.GOOGLE_ADS_WIF_PROVIDER || "").trim().replace(/^(https:)?\/\/iam\.googleapis\.com\//, ""),
+  };
+}
+
 function config() {
-  const customerId = (process.env.GOOGLE_ADS_CUSTOMER_ID || "").replace(/[^0-9]/g, "");
-  const account = parseServiceAccount(process.env.GOOGLE_ADS_SERVICE_ACCOUNT_JSON || "");
-  return customerId.length === 10 && account ? { customerId, account } : null;
+  const c = env();
+  return c.customerId.length === 10 && c.email.endsWith(".iam.gserviceaccount.com") && PROVIDER.test(c.provider) ? c : null;
 }
 
 export const googleAdsConfigured = () => config() !== null;
 
 /** 값은 넣었는데 형식이 잘못된 경우의 안내. 아무것도 안 넣었으면 null. */
 export function googleAdsConfigProblem(): string | null {
-  const id = (process.env.GOOGLE_ADS_CUSTOMER_ID || "").trim();
-  const key = (process.env.GOOGLE_ADS_SERVICE_ACCOUNT_JSON || "").trim();
-  if ((!id && !key) || config()) return null;
-  if (id.replace(/[^0-9]/g, "").length !== 10) return "GOOGLE_ADS_CUSTOMER_ID는 광고 계정 번호 10자리여야 합니다.";
-  return "GOOGLE_ADS_SERVICE_ACCOUNT_JSON을 읽지 못했습니다. 키 파일 내용 전체({ 부터 } 까지)를 넣었는지 확인해 주세요.";
+  const c = env();
+  if ((!c.customerId && !c.email && !c.provider) || config()) return null;
+  if (c.customerId.length !== 10) return "GOOGLE_ADS_CUSTOMER_ID는 광고 계정 번호 10자리여야 합니다.";
+  if (!c.email.endsWith(".iam.gserviceaccount.com")) return "GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL에 서비스 계정 이메일을 넣어 주세요.";
+  return "GOOGLE_ADS_WIF_PROVIDER는 projects/번호/locations/global/workloadIdentityPools/풀/providers/제공업체 형식이어야 합니다.";
 }
 
 async function search<T>(query: string): Promise<T[]> {
   const cfg = config();
   if (!cfg) throw new Error("Google 광고 설정이 없습니다.");
-  const token = await serviceAccountToken(cfg.account, "https://www.googleapis.com/auth/adwords");
+  const token = await impersonatedToken(cfg.provider, cfg.email, "https://www.googleapis.com/auth/adwords");
   const res = await fetch(`https://googleads.googleapis.com/${VERSION}/customers/${cfg.customerId}/googleAds:searchStream`, {
     method: "POST",
     cache: "no-store",
@@ -39,7 +50,7 @@ async function search<T>(query: string): Promise<T[]> {
   });
   if (!res.ok) {
     const text = (await res.text()).slice(0, 400);
-    if (res.status === 401 || res.status === 403) throw new Error(`Google 광고에 접근 권한이 없습니다. 광고 계정의 관리 → 액세스 및 보안에 서비스 계정(${cfg.account.client_email})이 추가돼 있고, 키가 Google Ads API를 사용 설정한 프로젝트의 것인지 확인해 주세요. (${text})`);
+    if (res.status === 401 || res.status === 403) throw new Error(`Google 광고에 접근 권한이 없습니다. 광고 계정의 관리 → 액세스 및 보안에 서비스 계정(${cfg.email})이 추가돼 있고, 그 계정의 프로젝트에서 Google Ads API가 사용 설정돼 있는지 확인해 주세요. (${text})`);
     throw new Error(`Google 광고 API 오류(${res.status}): ${text}`);
   }
   const chunks = (await res.json()) as { results?: T[] }[];
