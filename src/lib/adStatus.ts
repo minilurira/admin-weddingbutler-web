@@ -176,10 +176,11 @@ const META_EFFECTIVE: Record<string, string> = {
   ARCHIVED: "보관됨",
 };
 
-async function metaStatus(): Promise<AdChannelStatus> {
+/** 메타 Graph API 호출 도구. 키가 없으면 null. 광고 성과 조회(src/lib/adPerformance.ts)도 쓴다. */
+export function metaApi() {
   const token = env("META_ADS_ACCESS_TOKEN");
   const raw = env("META_AD_ACCOUNT_ID").replace(/^act_/, "").replace(/\D/g, "");
-  if (!token || !raw) return empty("meta", "unconfigured", "키 미등록");
+  if (!token || !raw) return null;
   const version = env("META_GRAPH_VERSION") || "v24.0";
   const base = `https://graph.facebook.com/${version}/act_${raw}`;
   // 토큰은 주소가 아니라 헤더로 보낸다(로그에 남지 않게)
@@ -189,6 +190,13 @@ async function metaStatus(): Promise<AdChannelStatus> {
     if (!res.ok || body.error) throw new Error(`메타 API 오류(${res.status}): ${body.error?.message ?? ""}`.slice(0, 300));
     return body;
   };
+  return { base, get };
+}
+
+async function metaStatus(): Promise<AdChannelStatus> {
+  const api = metaApi();
+  if (!api) return empty("meta", "unconfigured", "키 미등록");
+  const { base, get } = api;
   try {
     const [account, list] = await Promise.all([
       get<{ account_status?: number; amount_spent?: string; spend_cap?: string; currency?: string }>(`${base}?fields=account_status,amount_spent,spend_cap,currency`),
@@ -217,6 +225,13 @@ async function metaStatus(): Promise<AdChannelStatus> {
 // 캠페인(CampaignResponseV1): id, title, liveStatus(ON/OFF/DELETED), status(NORMAL/UNAVAILABLE/OFF/DELETED/BUDGET_EXCEEDED)
 interface DaangnCampaign { id?: string; title?: string; liveStatus?: string; status?: string }
 const DAANGN_STATUS: Record<string, string> = { NORMAL: "노출 중", UNAVAILABLE: "노출 불가", OFF: "꺼짐", BUDGET_EXCEEDED: "예산 소진", DELETED: "삭제됨" };
+
+/** 당근 광고 API 인증 헤더. 둘 중 하나라도 없으면 null */
+export function daangnApi() {
+  const key = env("DAANGN_ADS_API_KEY");
+  const advertiser = env("DAANGN_ADS_ADVERTISER_ID").replace(/\D/g, "");
+  return key && advertiser ? { headers: { "X-API-KEY": key, "X-ADVERTISER-ID": advertiser } } : null;
+}
 
 async function daangnStatus(): Promise<AdChannelStatus> {
   const key = env("DAANGN_ADS_API_KEY");

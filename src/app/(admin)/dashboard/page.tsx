@@ -7,10 +7,12 @@ import FullCalendar from "@/components/FullCalendar";
 import { blocksByDate } from "@/lib/blockData";
 import { Suspense } from "react";
 import { AdStatusSection, AdStatusLoading } from "@/components/AdStatusCard";
+import { toAdPeriod } from "@/lib/adPerformanceStats";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: { ad?: string } }) {
+  const adPeriod = toAdPeriod(searchParams.ad);
   const [items, monthPaid, blocks] = await Promise.all([prisma.reservation.findMany({ orderBy: { requestedAt: "desc" } }), monthPaidConfirmed(), blocksByDate()]);
 
   const now = new Date();
@@ -56,8 +58,8 @@ export default async function DashboardPage() {
       </div>
 
       <div style={{ marginBottom: 24 }}>
-        <Suspense fallback={<AdStatusLoading />}>
-          <AdStatusSection />
+        <Suspense key={adPeriod} fallback={<AdStatusLoading />}>
+          <AdStatusSection period={adPeriod} />
         </Suspense>
       </div>
 
