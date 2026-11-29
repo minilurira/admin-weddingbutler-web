@@ -52,7 +52,9 @@ function finish(key: AdChannelKey, campaigns: AdCampaign[], accountProblem: stri
     : campaigns.length === 0
       ? "캠페인 없음"
       : onCount === 0
-        ? `캠페인 ${campaigns.length}개 모두 꺼짐`
+        ? campaigns.every((c) => c.status.includes("예산 소진"))
+          ? "예산 소진으로 광고 멈춤"
+          : `캠페인 ${campaigns.length}개 모두 꺼짐`
         : `캠페인 ${campaigns.length}개 중 ${onCount}개 노출 중`;
   return { key, label, state, summary, campaigns, accountProblem, extra };
 }
@@ -92,9 +94,9 @@ async function naverStatus(): Promise<AdChannelStatus> {
     const campaigns = list
       .filter((c) => !c.delFlag && c.status !== "DELETED")
       .map((c) => {
-        // 하루 예산 소진은 매일 있는 일이라 "켜짐"으로 본다(꺼짐 알림이 매일 오지 않게). 다음 날 다시 노출된다.
+        // 하루 예산 소진도 광고가 안 나가는 상태라 "꺼짐"으로 본다(사용자 결정). 다음 날 다시 노출되면 "다시 켜짐"으로 알린다.
         const budget = /BUDGET/.test(c.statusReason ?? "");
-        const on = !c.userLock && (c.status === "ELIGIBLE" || budget);
+        const on = !c.userLock && !budget && c.status === "ELIGIBLE";
         const status = c.userLock ? "직접 끔" : budget ? "하루 예산 소진" : on ? "노출 중" : NAVER_REASON[c.statusReason ?? ""] ?? c.statusReason ?? c.status ?? "알 수 없음";
         return { id: c.nccCampaignId, name: c.name, on, status };
       });
@@ -138,9 +140,11 @@ async function googleStatus(): Promise<AdChannelStatus> {
     const rows = await googleAdsCampaignStatus();
     const campaigns = rows.map(({ campaign: c = {} }) => {
       const primary = c.primaryStatus ?? "";
-      const on = c.status === "ENABLED" && (!primary || GOOGLE_ON.has(primary));
+      // 예산 소진(BUDGET_EXHAUSTED)이면 노출이 멈추므로 꺼짐으로 본다
+      const exhausted = (c.primaryStatusReasons ?? []).includes("BUDGET_EXHAUSTED");
+      const on = c.status === "ENABLED" && !exhausted && (!primary || GOOGLE_ON.has(primary));
       const reasons = (c.primaryStatusReasons ?? []).map((r) => GOOGLE_REASON[r]).filter(Boolean);
-      const status = on ? GOOGLE_PRIMARY[primary] ?? "노출 중" : c.status === "PAUSED" ? "일시중지" : [GOOGLE_PRIMARY[primary] ?? primary, ...reasons].filter(Boolean).join(" · ") || "알 수 없음";
+      const status = on ? GOOGLE_PRIMARY[primary] ?? "노출 중" : c.status === "ENABLED" && exhausted ? "예산 소진" : c.status === "PAUSED" ? "일시중지" : [GOOGLE_PRIMARY[primary] ?? primary, ...reasons].filter(Boolean).join(" · ") || "알 수 없음";
       return { id: String(c.id ?? ""), name: c.name ?? "(이름 없음)", on, status };
     });
     return finish("google", campaigns, null);
@@ -250,8 +254,8 @@ async function daangnStatus(): Promise<AdChannelStatus> {
     const campaigns = all
       .filter((c) => c.liveStatus !== "DELETED" && c.status !== "DELETED")
       .map((c) => {
-        // 켜 둔(liveStatus ON) 캠페인의 예산 소진은 네이버처럼 "켜짐"으로 본다(꺼짐 알림이 매일 오지 않게)
-        const on = c.liveStatus === "ON" && (c.status === "NORMAL" || c.status === "BUDGET_EXCEEDED" || !c.status);
+        // 예산 소진(BUDGET_EXCEEDED)도 광고가 안 나가므로 꺼짐으로 본다
+        const on = c.liveStatus === "ON" && (c.status === "NORMAL" || !c.status);
         const status = c.liveStatus === "OFF" ? "꺼짐" : DAANGN_STATUS[c.status ?? ""] ?? c.status ?? c.liveStatus ?? "알 수 없음";
         return { id: String(c.id ?? ""), name: c.title || "(이름 없음)", on, status };
       });
