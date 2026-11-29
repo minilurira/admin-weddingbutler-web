@@ -5,6 +5,8 @@ import { ga4Configured, ga4ConfigProblem, ga4Summary, type Ga4Summary } from "@/
 import { searchAdConfigured, keywordVolumes, trackedKeywords, type KeywordVolume } from "@/lib/naverSearchAd";
 import { Card, Notice, StatTile, DailyBars, RankList } from "@/components/AnalyticsCharts";
 import { FunnelChart } from "@/components/FunnelChart";
+import { GoogleAdsCard } from "@/components/GoogleAdsCard";
+import { googleAdsConfigured, googleAdsConfigProblem, googleAdsSummary, type GoogleAdsData } from "@/lib/googleAds";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +32,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
 
   const gaReady = ga4Configured();
   const adReady = searchAdConfigured();
-  const [biz, ga, kw] = await Promise.all([
+  const [biz, ga, kw, ads] = await Promise.all([
     businessStats(period),
     gaReady
       ? ga4Summary({ startDate: period.start, endDate: period.end }, { startDate: period.prevStart, endDate: period.prevEnd }).then(
@@ -44,6 +46,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
           (e: unknown) => ({ data: [] as KeywordVolume[], error: e instanceof Error ? e.message : String(e) })
         )
       : Promise.resolve({ data: [] as KeywordVolume[], error: null as string | null }),
+    googleAdsConfigured()
+      ? googleAdsSummary(period).then(
+          (data) => ({ data: data as GoogleAdsData | null, error: null as string | null }),
+          (e: unknown) => ({ data: null as GoogleAdsData | null, error: e instanceof Error ? e.message : String(e) })
+        )
+      : Promise.resolve({ data: null as GoogleAdsData | null, error: googleAdsConfigProblem() }),
   ]);
 
   const g = ga.data;
@@ -159,6 +167,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
             </Card>
           </div>
         )}
+
+        <GoogleAdsCard data={ads.data} error={ads.error} label={period.label} days={period.days} />
 
         <Card title="예약·문의·결제" sub={`${period.label} 신청 기준`}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(140px, 100%), 1fr))", gap: 12 }}>

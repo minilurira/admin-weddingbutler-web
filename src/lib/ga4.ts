@@ -1,28 +1,15 @@
-import { createSign } from "crypto";
 import { regionKo, cityKo } from "@/lib/koreaRegions";
+import { parseServiceAccount, serviceAccountToken, type ServiceAccount } from "@/lib/googleAuth";
 
 // GA4 Data API(v1beta)를 서비스 계정으로 호출한다. 구글 SDK 대신 Node 내장 crypto로 JWT를 서명해
 // 액세스 토큰을 받는다(새 패키지 없음).
 // 환경변수: GA4_PROPERTY_ID(숫자 속성 ID, G-로 시작하는 측정 ID 아님), GA4_SERVICE_ACCOUNT_JSON(키 파일 내용 전체)
 
-interface ServiceAccount {
-  client_email: string;
-  private_key: string;
-}
-
 function config(): { propertyId: string; account: ServiceAccount } | null {
   const propertyId = (process.env.GA4_PROPERTY_ID || "").replace(/^properties\//, "").trim();
   const raw = (process.env.GA4_SERVICE_ACCOUNT_JSON || "").trim();
-  if (!propertyId || !raw) return null;
-  try {
-    // 값을 base64로 넣은 경우도 받아 준다.
-    const json = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
-    const parsed = JSON.parse(json) as ServiceAccount;
-    if (!parsed.client_email || !parsed.private_key) return null;
-    return { propertyId, account: { client_email: parsed.client_email, private_key: parsed.private_key.replace(/\\n/g, "\n") } };
-  } catch {
-    return null;
-  }
+  const account = parseServiceAccount(raw);
+  return propertyId && account ? { propertyId, account } : null;
 }
 
 export function ga4Configured() {
@@ -38,38 +25,6 @@ export function ga4ConfigProblem(): string | null {
   if (!hasKey) return "GA4_SERVICE_ACCOUNT_JSON이 비어 있습니다.";
   if (!config()) return "GA4_SERVICE_ACCOUNT_JSON을 읽지 못했습니다. 키 파일 내용 전체({ 부터 } 까지)를 넣었는지 확인해 주세요.";
   return null;
-}
-
-const b64url = (input: string | Buffer) => Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-
-let tokenCache: { token: string; exp: number } | null = null;
-
-async function accessToken(account: ServiceAccount): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  if (tokenCache && tokenCache.exp - 60 > now) return tokenCache.token;
-  const header = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claim = b64url(
-    JSON.stringify({
-      iss: account.client_email,
-      scope: "https://www.googleapis.com/auth/analytics.readonly",
-      aud: "https://oauth2.googleapis.com/token",
-      iat: now,
-      exp: now + 3600,
-    })
-  );
-  const signer = createSign("RSA-SHA256");
-  signer.update(`${header}.${claim}`);
-  const jwt = `${header}.${claim}.${b64url(signer.sign(account.private_key))}`;
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: jwt }),
-  });
-  if (!res.ok) throw new Error(`구글 인증 실패(${res.status}): ${await res.text()}`);
-  const data = (await res.json()) as { access_token: string; expires_in: number };
-  tokenCache = { token: data.access_token, exp: now + data.expires_in };
-  return data.access_token;
 }
 
 export interface DateRange {
@@ -98,7 +53,7 @@ interface Report {
 async function batchRunReports(requests: ReportRequest[]): Promise<Report[]> {
   const cfg = config();
   if (!cfg) throw new Error("GA4 설정이 없습니다.");
-  const token = await accessToken(cfg.account);
+  const token = await serviceAccountToken(cfg.account, "https://www.googleapis.com/auth/analytics.readonly");
   const res = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${cfg.propertyId}:batchRunReports`, {
     method: "POST",
     cache: "no-store",
