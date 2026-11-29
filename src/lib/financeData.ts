@@ -4,6 +4,7 @@ import { reservationTotal } from "@/lib/view";
 import { cashReceivedBy } from "@/lib/cashReceipt";
 import { EXTRA_GUEST_FEE } from "@/lib/pricing";
 import type { FinanceLink } from "@/lib/financeCalc";
+import { parseReceipts } from "@/lib/receipts";
 import type { FinanceData } from "@/components/FinanceView";
 
 const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -49,7 +50,7 @@ export async function loadFinanceData(): Promise<FinanceData> {
         return [{ paid: false, amount: l.amount, balance: Math.max(0, l.amount - l.extraGuests * EXTRA_GUEST_FEE), date: kstDay(l.expiresAt) }];
       }),
     })),
-    costs: costs.map((c) => ({ id: c.id, name: c.name, amount: c.amount, kind: c.kind === "monthly" ? "monthly" : "once", date: c.date, memo: c.memo, payments: parsePayments(c.payments) })),
+    costs: costs.map((c) => ({ id: c.id, name: c.name, amount: c.amount, kind: c.kind === "monthly" ? "monthly" : "once", date: c.date, memo: c.memo, payments: parsePayments(c.payments), receipts: parseReceipts(c.receipts) })),
     butlers: butlers.map((b) => ({ id: b.id, name: b.name, grade: b.grade, bankName: b.bankName, accountNumber: b.accountNumber, accountHolder: b.accountHolder, phone: b.phone })),
     shifts: shifts.map((s) => ({ id: s.id, butlerId: s.butlerId, date: s.date, rid: s.reservationId, grade: s.grade, pay: s.pay, extra: s.extra, paid: s.paid, paidDate: s.paidDate })),
   };

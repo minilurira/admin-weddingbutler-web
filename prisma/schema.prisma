@@ -188,6 +188,8 @@ model FinanceCost {
   memo      String   @default("")
   // 실제로 통장에서 지급한 달별 기록. JSON {"YYYY-MM": "지급일 YYYY-MM-DD"} (월 비용은 달마다, 일회성은 그 달 한 번)
   payments  String   @default("{}")
+  // 증빙 파일(사진·PDF) 목록. JSON [{path,name,type,size}] — 파일은 Supabase Storage 비공개 버킷 finance-receipts
+  receipts  String   @default("[]")
   createdAt DateTime @default(now())
 }
 

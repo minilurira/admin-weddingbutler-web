@@ -7,6 +7,8 @@ import {
   addButler, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
+import type { Receipt } from "@/lib/receipts";
+import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
 import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, costOutflowEvents, gradePay, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
@@ -14,7 +16,7 @@ export interface FinanceData {
   today: string;
   settings: { feeRate: number; bankDate: string; bankBalance: number };
   reservations: { id: string; date: string; couple: string; plan: string; total: number; card: number; paidDate: string; cash: number | null; received: number; links: FinanceLink[] }[];
-  costs: { id: string; name: string; amount: number; kind: "once" | "monthly"; date: string; memo: string; payments: Record<string, string> }[];
+  costs: { id: string; name: string; amount: number; kind: "once" | "monthly"; date: string; memo: string; payments: Record<string, string>; receipts: Receipt[] }[];
   butlers: { id: string; name: string; grade: string; bankName: string; accountNumber: string; accountHolder: string; phone: string }[];
   shifts: { id: string; butlerId: string; date: string; rid: string; grade: string; pay: number; extra: number; paid: boolean; paidDate: string }[];
 }
@@ -45,6 +47,8 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   const [selCost, setSelCost] = useState<string[]>([]); // 합계로 지급할 비용 id
   const [selShift, setSelShift] = useState<string[]>([]); // 합계로 지급할 버틀러 정산(참석 기록) id
   const [payDate, setPayDate] = useState(data.today);
+  const [cFiles, setCFiles] = useState<File[]>([]); // 비용 입력: 고른 증빙 파일
+  const [cBusy, setCBusy] = useState(false);
   const [hideTest, setHideTest] = useState(true); // 테스트 거래([TEST]·1,000원 이하)는 기본으로 숨긴다
 
   /** 선택한 달(접수일 기준)의 결제를 포트원과 맞춰 본다. 읽기 전용이라 언제 눌러도 안전하다. */
@@ -322,13 +326,25 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
       {!allView && tab === "cost" && (
         <section className="panel">
           <div className="box"><h2>비용 입력</h2>
-            <form className="form" key={costs.length} onSubmit={(e) => { const f = form(e); run(() => addCost({ name: String(f.get("name")), amount: toInt(String(f.get("amount"))), kind: String(f.get("kind")), date: String(f.get("date")), memo: String(f.get("memo") ?? "") }), "비용을 추가했습니다."); }}>
+            <form className="form" key={costs.length} onSubmit={(e) => {
+              const f = form(e);
+              if (!cFiles.length) { toast("증빙(사진이나 파일)을 1개 이상 올려 주세요."); return; }
+              setCBusy(true);
+              run(async () => {
+                try {
+                  const receipts = await uploadReceipts(cFiles);
+                  await addCost({ name: String(f.get("name")), amount: toInt(String(f.get("amount"))), kind: String(f.get("kind")), date: String(f.get("date")), memo: String(f.get("memo") ?? ""), receipts });
+                  setCFiles([]);
+                } finally { setCBusy(false); }
+              }, "비용을 추가했습니다.");
+            }}>
               <div className="field"><label htmlFor="cName">항목</label><input id="cName" name="name" required placeholder="예: 사무실 월세" /></div>
               <div className="field"><label htmlFor="cAmount">금액(원)</label><input id="cAmount" name="amount" required inputMode="numeric" placeholder="예: 150000" /></div>
               <div className="field"><label htmlFor="cKind">구분</label><select id="cKind" name="kind"><option value="once">일회성 비용</option><option value="monthly">월 비용 (매달 반복)</option></select></div>
               <div className="field"><label htmlFor="cDate">날짜 (월 비용은 시작일)</label><input id="cDate" name="date" type="date" required defaultValue={`${month}-01`} /></div>
               <div className="field"><label htmlFor="cMemo">메모 (선택)</label><input id="cMemo" name="memo" placeholder="예: 세금계산서 발행" /></div>
-              <button className="btn" type="submit">추가</button>
+              <div className="field rcp-field"><label htmlFor="cReceipt">증빙 (필수)</label><ReceiptPicker id="cReceipt" files={cFiles} onChange={setCFiles} /></div>
+              <button className="btn" type="submit" disabled={cBusy || !cFiles.length} title={!cFiles.length ? "증빙을 먼저 올려 주세요" : undefined}>{cBusy ? "올리는 중…" : "추가"}</button>
             </form>
           </div>
           {(() => {
@@ -357,7 +373,7 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
                       {items.length === 0 && <tr><td colSpan={5} className="empty">등록된 비용이 없습니다.</td></tr>}
                       {items.map((x) => (
                         <tr key={x.id}>
-                          <td>{x.name}{x.memo && <><br /><small className="sub">{x.memo}</small></>}</td>
+                          <td style={{ minWidth: 110 }}>{x.name}{x.memo && <><br /><small className="sub">{x.memo}</small></>}<div style={{ marginTop: 4 }}><ReceiptCell cost={x} toast={toast} onDone={() => router.refresh()} /></div></td>
                           <td className="r num">{won(x.amount)}</td>
                           <td className="num">{kind === "monthly" ? x.date.slice(0, 7) : md(x.date)}</td>
                           <td style={{ whiteSpace: "nowrap" }}>
@@ -805,5 +821,30 @@ const CSS = `
 .fin .inline .field { width:170px; }
 .fin .warnbox { background:var(--warn-bg); color:var(--warn); border-radius:12px; padding:10px 14px; font-weight:600; font-size:13.5px; }
 .fin .okbox { background:var(--good-bg); color:var(--good); border-radius:12px; padding:10px 14px; font-weight:600; font-size:13.5px; }
+.fin .rcp-field { grid-column:1 / -1; }
+.fin .rcp { display:flex; flex-direction:column; gap:8px; }
+.fin .rcp-btns { display:flex; flex-wrap:wrap; gap:8px; }
+.fin .btn.ghost { background:#fff; color:var(--accent); border:1px solid var(--line); padding:10px 14px; }
+.fin .btn.ghost:hover { background:var(--soft); }
+.fin .rcp-cam { display:none; }
+@media (pointer:coarse) { .fin .rcp-cam { display:inline-block; } }
+.fin .rcp-list, .fin .rcp-files { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.fin .rcp-list li, .fin .rcp-files li { display:flex; align-items:center; gap:10px; background:#fff; border-radius:12px; padding:6px 8px; min-width:0; }
+.fin .rcp-list img, .fin .rcp-thumb img { width:44px; height:44px; object-fit:cover; border-radius:8px; display:block; }
+.fin .rcp-files .rcp-thumb img { width:64px; height:64px; }
+.fin .rcp-doc { width:44px; height:44px; border-radius:8px; background:var(--soft); color:var(--accent); font-weight:800; font-size:12px; display:flex; align-items:center; justify-content:center; flex:none; }
+.fin .rcp-files .rcp-doc { width:64px; height:64px; }
+.fin .rcp-thumb { flex:none; }
+.fin .rcp-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.fin .rcp-name a { color:var(--ink); }
+.fin .rcp-count { white-space:nowrap; font-size:12px; font-weight:700; color:var(--accent); background:var(--soft); border-radius:99px; padding:4px 11px; }
+.fin .rcp-count.none { color:var(--warn); background:var(--warn-bg); }
+.fin .rcp-overlay { position:fixed; inset:0; z-index:60; background:rgba(30,20,26,.5); display:flex; align-items:center; justify-content:center; padding:16px; }
+.fin .rcp-sheet { width:100%; max-width:520px; max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); border-radius:20px; padding:clamp(16px,4vw,24px); box-sizing:border-box; white-space:normal; }
+.fin .rcp-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+.fin .rcp-head h2 { margin:0; }
+.fin .rcp-add { display:flex; flex-direction:column; gap:8px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+.fin .rcp-add .rcp-go { align-self:flex-start; }
+@media (max-width:699px) { .fin .rcp-overlay { align-items:flex-end; padding:0; } .fin .rcp-sheet { max-width:none; border-radius:20px 20px 0 0; max-height:88dvh; } }
 @media (max-width:760px) { .fin .row2 { grid-template-columns:minmax(0,1fr); } }
 `;

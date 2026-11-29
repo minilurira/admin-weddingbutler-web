@@ -9,6 +9,7 @@ import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
 import { gradePay, isButlerGrade } from "@/lib/financeCalc";
+import { RECEIPT_MAX_FILES, RECEIPT_PATH, createReceiptUploads, parseReceipts, receiptExists, removeReceipts, signReceiptUrls, type Receipt } from "@/lib/receipts";
 
 async function guard() {
   const session = await getServerSession(authOptions);
@@ -32,14 +33,75 @@ const text = (v: unknown, label: string, max = 80) => {
   return t.slice(0, max);
 };
 
-export async function addCost(input: { name: string; amount: number; kind: string; date: string; memo: string }) {
+/** 올린 증빙 목록을 확인한다: 우리가 만든 경로이고 실제로 저장소에 올라가 있어야 한다. */
+async function checkReceipts(list: unknown): Promise<Receipt[]> {
+  if (!Array.isArray(list)) throw new Error("증빙 파일을 확인해 주세요.");
+  const out: Receipt[] = [];
+  for (const r of list as Partial<Receipt>[]) {
+    if (!r || typeof r.path !== "string" || !RECEIPT_PATH.test(r.path)) throw new Error("증빙 파일을 확인해 주세요.");
+    if (out.some((o) => o.path === r.path)) continue;
+    out.push({ path: r.path, name: String(r.name ?? "증빙").slice(0, 120), type: String(r.type ?? "").slice(0, 60), size: Math.max(0, Math.round(Number(r.size) || 0)) });
+  }
+  const exists = await Promise.all(out.map((r) => receiptExists(r.path)));
+  if (exists.some((ok) => !ok)) throw new Error("증빙 파일이 다 올라가지 않았습니다. 다시 시도해 주세요.");
+  return out;
+}
+
+/** 증빙 파일을 올릴 주소를 받는다(파일은 브라우저가 Supabase로 바로 올린다). */
+export async function prepareReceiptUploads(files: { name: string; type: string; size: number }[]) {
+  const session = await getServerSession(authOptions);
+  if (!session) throw new Error("로그인이 필요합니다.");
+  if (!Array.isArray(files) || !files.length) throw new Error("증빙 파일을 골라 주세요.");
+  if (files.length > RECEIPT_MAX_FILES) throw new Error(`증빙은 한 번에 ${RECEIPT_MAX_FILES}개까지 올릴 수 있습니다.`);
+  return createReceiptUploads(files.map((f) => ({ name: String(f.name ?? ""), type: String(f.type ?? ""), size: Number(f.size) })));
+}
+
+export async function addCost(input: { name: string; amount: number; kind: string; date: string; memo: string; receipts: Receipt[] }) {
   await guard();
   if (input.kind !== "once" && input.kind !== "monthly") throw new Error("구분을 확인해 주세요.");
   if (!isDate(input.date)) throw new Error("날짜를 확인해 주세요.");
+  const name = text(input.name, "항목"), amount = money(input.amount);
+  if (!Array.isArray(input.receipts) || !input.receipts.length) throw new Error("증빙(사진이나 파일)을 1개 이상 올려 주세요.");
+  if (input.receipts.length > RECEIPT_MAX_FILES) throw new Error(`증빙은 ${RECEIPT_MAX_FILES}개까지 올릴 수 있습니다.`);
+  const receipts = await checkReceipts(input.receipts);
   await prisma.financeCost.create({
-    data: { name: text(input.name, "항목"), amount: money(input.amount), kind: input.kind, date: input.date, memo: String(input.memo ?? "").trim().slice(0, 200) },
+    data: { name, amount, kind: input.kind, date: input.date, memo: String(input.memo ?? "").trim().slice(0, 200), receipts: JSON.stringify(receipts) },
   });
   done();
+}
+
+/** 이미 등록된 비용에 증빙을 더 붙인다(기존에 증빙 없이 등록된 비용, 매달 영수증 등). */
+export async function addCostReceipts(id: string, list: Receipt[]) {
+  await guard();
+  const cost = await prisma.financeCost.findUnique({ where: { id } });
+  if (!cost) throw new Error("비용을 찾을 수 없습니다.");
+  const have = parseReceipts(cost.receipts);
+  const add = await checkReceipts(list);
+  const next = [...have, ...add.filter((a) => !have.some((h) => h.path === a.path))];
+  if (next.length > 30) throw new Error("한 비용에 증빙은 30개까지 붙일 수 있습니다.");
+  await prisma.financeCost.update({ where: { id }, data: { receipts: JSON.stringify(next) } });
+  done();
+}
+
+/** 잘못 올린 증빙 하나를 지운다. 새 규칙으로 등록된 비용도 마지막 1개는 지울 수 있다(다른 파일로 바꾸려면 먼저 추가). */
+export async function removeCostReceipt(id: string, path: string) {
+  await guard();
+  const cost = await prisma.financeCost.findUnique({ where: { id } });
+  if (!cost) throw new Error("비용을 찾을 수 없습니다.");
+  const have = parseReceipts(cost.receipts);
+  if (!have.some((r) => r.path === path)) throw new Error("증빙 파일을 찾을 수 없습니다.");
+  if (have.length === 1) throw new Error("증빙이 1개뿐이라 지울 수 없습니다. 바꿀 파일을 먼저 추가한 뒤 지워 주세요.");
+  await prisma.financeCost.update({ where: { id }, data: { receipts: JSON.stringify(have.filter((r) => r.path !== path)) } });
+  await removeReceipts([path]);
+  done();
+}
+
+/** 증빙을 볼 임시 주소(1시간)를 만든다. DB는 읽지 않는다 — 화면에 있는 경로를 그대로 서명한다. */
+export async function receiptViewUrls(paths: string[]) {
+  const session = await getServerSession(authOptions);
+  if (!session) throw new Error("로그인이 필요합니다.");
+  const ok = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === "string" && RECEIPT_PATH.test(p)).slice(0, 30);
+  return signReceiptUrls(ok);
 }
 
 /** 비용을 실제로 통장에서 지급했다고 기록한다(month = 지급 대상 달 "YYYY-MM"). paid=false면 그 달 기록을 지운다. 날짜를 안 주면 오늘(한국시간). */
@@ -75,7 +137,9 @@ export async function setCostsPaid(ids: string[], month: string, date: string) {
 
 export async function deleteCost(id: string) {
   await guard();
+  const cost = await prisma.financeCost.findUnique({ where: { id } });
   await prisma.financeCost.deleteMany({ where: { id } });
+  if (cost) await removeReceipts(parseReceipts(cost.receipts).map((r) => r.path));
   done();
 }
 

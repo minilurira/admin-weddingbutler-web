@@ -50,6 +50,7 @@ const DDL = [
   `ALTER TABLE "ButlerShift" ADD COLUMN IF NOT EXISTS "grade" TEXT NOT NULL DEFAULT 'staff'`,
   `ALTER TABLE "FinanceCost" ADD COLUMN IF NOT EXISTS "payments" TEXT NOT NULL DEFAULT '{}'`,
   `ALTER TABLE "ButlerShift" ADD COLUMN IF NOT EXISTS "paidDate" TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE "FinanceCost" ADD COLUMN IF NOT EXISTS "receipts" TEXT NOT NULL DEFAULT '[]'`,
   `CREATE TABLE IF NOT EXISTS "FinanceSetting" (
       "key" TEXT NOT NULL,
       "value" TEXT NOT NULL,
