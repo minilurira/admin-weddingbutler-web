@@ -1,13 +1,18 @@
 // Google 광고 갱신 토큰(refresh token) 발급. 이 컴퓨터에서만 실행한다.
-//   node scripts/google-ads-refresh-token.mjs ~/Downloads/client_secret_....json
+//   node scripts/google-ads-refresh-token.mjs [~/Downloads/client_secret_....json]
 // 브라우저에서 광고 계정 사용자로 로그인·동의하면, 토큰을 화면에 찍지 않고 클립보드에 복사한다.
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
-const file = process.argv[2];
-if (!file) { console.error("OAuth 데스크톱 클라이언트 JSON 파일 경로를 넣어 주세요."); process.exit(1); }
+// 경로를 안 넣으면 다운로드 폴더의 가장 최근 client_secret_*.json 을 쓴다
+const downloads = join(homedir(), "Downloads");
+const file = process.argv[2] ?? readdirSync(downloads).filter((n) => /^client_secret_.*\.json$/.test(n)).map((n) => join(downloads, n)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+if (!file) { console.error("다운로드 폴더에 client_secret_*.json 파일이 없습니다. OAuth 데스크톱 클라이언트 JSON 경로를 넣어 주세요."); process.exit(1); }
+console.log("사용할 파일:", file);
 const client = JSON.parse(readFileSync(file, "utf8")).installed;
 if (!client?.client_id || !client?.client_secret) { console.error("데스크톱 앱 유형의 클라이언트 JSON이 아닙니다."); process.exit(1); }
 
