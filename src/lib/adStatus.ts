@@ -230,8 +230,17 @@ async function daangnStatus(): Promise<AdChannelStatus> {
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
       });
-      if (res.status === 401 || res.status === 403)
-        throw new Error(`당근 광고 API 인증 실패(${res.status}): API 키가 맞는지, 광고주 ID가 그 키를 발급한 광고 계정의 것인지 확인해 주세요. ${(await res.text()).slice(0, 200)}`.trim());
+      if (res.status === 401 || res.status === 403) {
+        // 본문이 비어 오는 경우가 있어, 원인을 짐작할 수 있는 응답 헤더도 같이 보여 준다(키 값은 넣지 않는다)
+        const hint = ["www-authenticate", "x-error-code", "x-error-message", "x-request-id", "server"]
+          .map((h) => (res.headers.get(h) ? `${h}=${res.headers.get(h)}` : ""))
+          .filter(Boolean)
+          .join(", ");
+        const body = (await res.text()).slice(0, 200);
+        throw new Error(
+          `당근 광고 API 인증 실패(${res.status}): 키 값, 광고주 ID(키를 발급한 계정의 것인지), 키의 허용 IP·승인 상태를 확인해 주세요. 키 ${key.length}자 · 광고주 ID ${advertiser}${body ? ` · 응답: ${body}` : ""}${hint ? ` · ${hint}` : ""}`
+        );
+      }
       if (!res.ok) throw new Error(`당근 광고 API 오류(${res.status}): ${(await res.text()).slice(0, 200)}`);
       const body = (await res.json()) as { campaigns?: DaangnCampaign[] };
       const list = body.campaigns ?? [];
