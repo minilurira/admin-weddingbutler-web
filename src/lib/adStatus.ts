@@ -210,8 +210,9 @@ async function metaStatus(): Promise<AdChannelStatus> {
 
 // 당근 광고 OpenAPI: GET https://ads-openapi.kr.karrotmarket.com/v1/campaigns?pageNumber=1&pageSize=100
 // 헤더 X-API-KEY(키) + X-ADVERTISER-ID(광고주 ID). 응답 { campaigns: CampaignResponseV1[], pagination }.
-// 캠페인 필드 이름은 문서 캡처로 아직 다 확인하지 못해 비슷한 이름을 함께 받는다. liveStatus는 ON / OFF / DELETED.
-interface DaangnCampaign { id?: string | number; campaignId?: string | number; name?: string; campaignName?: string; liveStatus?: string; status?: string; [k: string]: unknown }
+// 캠페인(CampaignResponseV1): id, title, liveStatus(ON/OFF/DELETED), status(NORMAL/UNAVAILABLE/OFF/DELETED/BUDGET_EXCEEDED)
+interface DaangnCampaign { id?: string; title?: string; liveStatus?: string; status?: string }
+const DAANGN_STATUS: Record<string, string> = { NORMAL: "노출 중", UNAVAILABLE: "노출 불가", OFF: "꺼짐", BUDGET_EXCEEDED: "예산 소진", DELETED: "삭제됨" };
 
 async function daangnStatus(): Promise<AdChannelStatus> {
   const key = env("DAANGN_ADS_API_KEY");
@@ -229,6 +230,17 @@ async function daangnStatus(): Promise<AdChannelStatus> {
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
       });
+      if (res.status === 401 || res.status === 403) {
+        // 본문이 비어 오는 경우가 있어, 원인을 짐작할 수 있는 응답 헤더도 같이 보여 준다(키 값은 넣지 않는다)
+        const hint = ["www-authenticate", "x-error-code", "x-error-message", "x-request-id", "server"]
+          .map((h) => (res.headers.get(h) ? `${h}=${res.headers.get(h)}` : ""))
+          .filter(Boolean)
+          .join(", ");
+        const body = (await res.text()).slice(0, 200);
+        throw new Error(
+          `당근 광고 API 인증 실패(${res.status}): 키 값, 광고주 ID(키를 발급한 계정의 것인지), 키의 허용 IP·승인 상태를 확인해 주세요. 키 ${key.length}자 · 광고주 ID ${advertiser}${body ? ` · 응답: ${body}` : ""}${hint ? ` · ${hint}` : ""}`
+        );
+      }
       if (!res.ok) throw new Error(`당근 광고 API 오류(${res.status}): ${(await res.text()).slice(0, 200)}`);
       const body = (await res.json()) as { campaigns?: DaangnCampaign[] };
       const list = body.campaigns ?? [];
@@ -236,10 +248,12 @@ async function daangnStatus(): Promise<AdChannelStatus> {
       if (list.length < 100) break;
     }
     const campaigns = all
-      .filter((c) => String(c.liveStatus ?? c.status ?? "").toUpperCase() !== "DELETED")
+      .filter((c) => c.liveStatus !== "DELETED" && c.status !== "DELETED")
       .map((c) => {
-        const live = String(c.liveStatus ?? c.status ?? "").toUpperCase();
-        return { id: String(c.id ?? c.campaignId ?? ""), name: String(c.name ?? c.campaignName ?? "(이름 없음)"), on: live === "ON", status: live === "ON" ? "노출 중" : live === "OFF" ? "꺼짐" : live || "알 수 없음" };
+        // 켜 둔(liveStatus ON) 캠페인의 예산 소진은 네이버처럼 "켜짐"으로 본다(꺼짐 알림이 매일 오지 않게)
+        const on = c.liveStatus === "ON" && (c.status === "NORMAL" || c.status === "BUDGET_EXCEEDED" || !c.status);
+        const status = c.liveStatus === "OFF" ? "꺼짐" : DAANGN_STATUS[c.status ?? ""] ?? c.status ?? c.liveStatus ?? "알 수 없음";
+        return { id: String(c.id ?? ""), name: c.title || "(이름 없음)", on, status };
       });
     return finish("daangn", campaigns, null);
   } catch (e) {
