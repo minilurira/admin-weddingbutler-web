@@ -706,7 +706,7 @@ export default function FinanceView({ data, view = "finance", initialTab, bankNo
           </div>
           <div className="box"><h2>월별 통장 잔액 <small className="sub">사업 시작 {md(bizStart)} 0원부터 · 지난 달은 확정, 이번 달부터 예상</small></h2>
             <div className="scroll"><table>
-              <thead><tr><th>월</th><th className="r">카드 입금</th><th className="r">현금 입금</th><th className="r">월 비용</th><th className="r">일회성</th><th className="r">버틀러 정산</th><th className="r">월말 잔액</th>{bank.connected && <><th className="r">실제 월말 잔액</th><th className="r">차이</th></>}</tr></thead>
+              <thead><tr><th>월</th><th className="r">카드 입금</th><th className="r">현금 입금</th><th className="r">월 비용</th><th className="r">일회성 비용</th><th className="r">버틀러 정산</th><th className="r">월말 잔액</th>{bank.connected && <><th className="r">실제 월말 잔액</th><th className="r">차이</th></>}</tr></thead>
               <tbody>
                 {projection.map((p) => (
                   <tr key={p.m}>
