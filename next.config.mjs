@@ -9,6 +9,8 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
+  // 팝빌 SDK(콜백·동적 require)는 번들하지 않고 node_modules 에서 그대로 불러온다
+  experimental: { serverComponentsExternalPackages: ["popbill", "linkhub"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -5,7 +5,7 @@ import { cashReceivedBy } from "@/lib/cashReceipt";
 import { EXTRA_GUEST_FEE } from "@/lib/pricing";
 import type { FinanceLink } from "@/lib/financeCalc";
 import { parseReceipts } from "@/lib/receipts";
-import { loadBankView } from "@/lib/openbanking";
+import { loadBankView } from "@/lib/bankSync";
 import type { FinanceData } from "@/components/FinanceView";
 
 const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
