@@ -93,3 +93,12 @@ export async function googleAdsSummary(period: { start: string; end: string; pre
   cache.set(key, { at: Date.now(), data });
   return data;
 }
+
+export interface GoogleCampaignStatusRow { campaign?: { id?: string; name?: string; status?: string; primaryStatus?: string; primaryStatusReasons?: string[] } }
+
+/** 광고 꺼짐 확인용(src/lib/adStatus.ts): 캠페인별 설정 상태와 실제 노출 상태(primary_status). 캐시하지 않는다. */
+export function googleAdsCampaignStatus(): Promise<GoogleCampaignStatusRow[]> {
+  return search<GoogleCampaignStatusRow>(
+    "SELECT campaign.id, campaign.name, campaign.status, campaign.primary_status, campaign.primary_status_reasons FROM campaign WHERE campaign.status != 'REMOVED'"
+  );
+}

@@ -6,6 +6,8 @@ import { searchAdConfigured, keywordVolumes, trackedKeywords, type KeywordVolume
 import { Card, Notice, StatTile, DailyBars, RankList } from "@/components/AnalyticsCharts";
 import { FunnelChart } from "@/components/FunnelChart";
 import { GoogleAdsCard } from "@/components/GoogleAdsCard";
+import { AdStatusCard } from "@/components/AdStatusCard";
+import { adStatuses, adStatusCheckedAt } from "@/lib/adStatus";
 import { googleAdsConfigured, googleAdsConfigProblem, googleAdsSummary, type GoogleAdsData } from "@/lib/googleAds";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +34,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
 
   const gaReady = ga4Configured();
   const adReady = searchAdConfigured();
-  const [biz, ga, kw, ads] = await Promise.all([
+  const [biz, ga, kw, ads, adState] = await Promise.all([
     businessStats(period),
     gaReady
       ? ga4Summary({ startDate: period.start, endDate: period.end }, { startDate: period.prevStart, endDate: period.prevEnd }).then(
@@ -52,6 +54,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
           (e: unknown) => ({ data: null as GoogleAdsData | null, error: e instanceof Error ? e.message : String(e) })
         )
       : Promise.resolve({ data: null as GoogleAdsData | null, error: googleAdsConfigProblem() }),
+    adStatuses(),
   ]);
 
   const g = ga.data;
@@ -82,6 +85,10 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
             </Link>
           );
         })}
+      </div>
+
+      <div style={{ marginBottom: 18 }}>
+        <AdStatusCard list={adState} checkedAt={adStatusCheckedAt()} />
       </div>
 
       {!g && (
