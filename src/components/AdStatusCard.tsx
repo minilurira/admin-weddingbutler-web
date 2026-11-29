@@ -41,13 +41,13 @@ export function AdStatusCard({ list, checkedAt }: { list: AdChannelStatus[]; che
               {c.extra && <div style={{ fontSize: 12, color: "#8C8188", marginTop: 2 }}>{c.extra}</div>}
               {c.error && <div style={{ fontSize: 12, color: "#9A6A00", marginTop: 6, lineHeight: 1.5, wordBreak: "break-all" }}>{c.error}</div>}
               {c.campaigns.length > 0 && (
-                <details style={{ marginTop: 8 }} open={c.state === "off"}>
+                <details style={{ marginTop: 8, minWidth: 0 }} open={c.state === "off"}>
                   <summary style={{ fontSize: 12, color: "#8C8188", cursor: "pointer" }}>캠페인 {c.campaigns.length}개</summary>
-                  <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "grid", gap: 4 }}>
-                    {c.campaigns.map((x) => (
-                      <li key={x.id || x.name} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5 }}>
-                        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.name}</span>
-                        <span style={{ color: x.on ? "#2F7A55" : "#B4234A", fontWeight: 700, textAlign: "right", flexShrink: 0, maxWidth: "60%" }}>{x.status}</span>
+                  <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 4, minWidth: 0 }}>
+                    {[...c.campaigns].sort((a, b) => Number(b.on) - Number(a.on)).map((x) => (
+                      <li key={x.id || x.name} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12.5, minWidth: 0 }}>
+                        <span title={x.name} style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.name}</span>
+                        <span style={{ color: x.on ? "#2F7A55" : "#B4234A", fontWeight: 700, flexShrink: 0, whiteSpace: "nowrap" }}>{x.status}</span>
                       </li>
                     ))}
                   </ul>
