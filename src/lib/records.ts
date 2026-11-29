@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import type { RecordEntry, RecordLink, Reservation } from "@prisma/client";
-import { EXTRA_GUEST_FEE, planMeta } from "@/lib/pricing";
+import { EXTRA_GUEST_FEE, guestLimitAt, planMeta } from "@/lib/pricing";
 
 // 고객 축의 기록 공용 로직 (서버 전용). 홈페이지 /r/[token]이 /api/public/records/* 로 읽어 간다.
 
@@ -9,18 +9,35 @@ export const OTP_TTL_MS = 5 * 60 * 1000;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_MAX_SENDS_PER_HOUR = 5;
 
-export type RecordStatus = "draft" | "published" | "revoked";
+/** draft 작성 중 · live 게시 전 실시간 공유 중 · published 게시됨 · revoked 회수됨 */
+export type RecordStatus = "draft" | "live" | "published" | "revoked";
 export type RecordMode = "opened" | "sealed";
 export type Side = "신랑측" | "신부측";
 
 const PLAN_CODE: Record<string, "small" | "standard" | "premium"> = {
   스몰케어: "small",
+  // 스몰양가는 스몰케어처럼 엑셀 파일로 제공한다(양가 통합 기록)
+  스몰양가: "small",
   스탠다드: "standard",
   프리미엄: "premium",
 };
 
 export function planCode(planKey: string) {
   return PLAN_CODE[planKey] ?? "standard";
+}
+
+/** 양가 요금제(스몰양가·프리미엄)는 신랑측·신부측 영상을 하나씩 받는다 */
+export function isBothSidesPlan(planKey: string) {
+  return planKey === "스몰양가" || planKey === "프리미엄";
+}
+
+/** 고객 화면에 보여 줄 영상 목록. 빈 칸은 뺀다. */
+export function recordVideos(link: Pick<RecordLink, "videoUrl" | "videoUrl2">, planKey: string) {
+  const both = isBothSidesPlan(planKey);
+  return [
+    { label: both ? "신랑측 영상" : "운영 영상", url: link.videoUrl.trim() },
+    ...(both ? [{ label: "신부측 영상", url: link.videoUrl2.trim() }] : []),
+  ].filter((v) => v.url);
 }
 
 /** 추측할 수 없는 24자 URL 토큰 */
@@ -37,8 +54,13 @@ export function recordApiKey() {
   return process.env.RECORD_API_KEY || process.env.RESERVATION_API_KEY || "";
 }
 
+/** 고객 기록 페이지 도메인. 홈페이지가 report.weddingbutler.co.kr/<토큰> 을 기록 화면으로 연결한다. */
+export function reportUrl() {
+  return (process.env.REPORT_URL || "https://report.weddingbutler.co.kr").replace(/\/$/, "");
+}
+
 export function customerUrl(token: string) {
-  return `${homepageUrl()}/r/${token}`;
+  return `${reportUrl()}/${token}`;
 }
 
 function hmac(value: string) {
@@ -102,6 +124,8 @@ export function buildRecordPayload(link: RecordLink & { reservation: Reservation
       venueName: r.confirmVenue,
       plan: planCode(r.confirmPlan),
       recordMode: sealed ? "sealed" : "opened",
+      // 실시간 공유 중에는 게시·인계 정보가 아직 없다 (홈페이지가 "실시간 집계 중"으로 표시)
+      ...(link.status === "live" ? { live: true } : {}),
       publishedAt: publishedAt.toISOString(),
       handoverAt: (link.handoverAt ?? publishedAt).toISOString(),
       handoverEnvelopeCount: link.handoverEnvelopeCount,
@@ -109,9 +133,10 @@ export function buildRecordPayload(link: RecordLink & { reservation: Reservation
       staffCount: link.staffCount || r.confirmButlers,
       version: Math.max(1, link.version),
       expiresAt: (link.expiresAt ?? addDays(publishedAt, RETENTION_DAYS)).toISOString(),
-      baseGuests: meta.guestLimit,
+      baseGuests: guestLimitAt(meta, r.createdAt),
       extraGuestFee: EXTRA_GUEST_FEE,
       ...(link.videoUrl ? { videoUrl: link.videoUrl } : {}),
+      videos: recordVideos(link, r.confirmPlan),
     },
     entries: link.entries
       .slice()

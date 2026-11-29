@@ -1,0 +1,71 @@
+// 실행: npx tsx src/lib/financeCalc.check.ts
+import assert from "node:assert/strict";
+import { splitInflow, companyProfitAll, addBusinessDays, costOutflowByMonth, cardFee, companyProfit, gradePay, ownerPay, ownerPool, shiftTotal, splitOwnerPay } from "./financeCalc";
+
+assert.equal(addBusinessDays("2026-10-20", 7), "2026-10-29"); // 화 → 21,22,23,26,27,28,29
+assert.equal(addBusinessDays("2026-10-02", 1), "2026-10-06"); // 금 → 10/3 토·10/4 일·10/5 대체공휴일 건너뜀
+assert.equal(addBusinessDays("2026-10-08", 2), "2026-10-13"); // 10/9 한글날과 주말 건너뜀
+assert.equal(cardFee(100000, 3.2), 3520);                      // 3.2%(부가세 별도) = 3.52%
+assert.equal(cardFee(450000, 3.2), 15840);
+assert.equal(gradePay("staff"), 75000);   // 스태프 버틀러
+assert.equal(gradePay("manager"), 95000); // 매니저 버틀러
+assert.equal(gradePay("owner"), 150000);  // 오너 버틀러 (이강, 최소연)
+assert.equal(gradePay("???"), 75000);     // 모르는 등급은 스태프
+assert.equal(shiftTotal({ pay: 150000, extra: 30000 }), 180000); // 스페셜 차지는 기본 정산금에 더해진다
+assert.deepEqual(splitOwnerPay(300000), { 이강: 147000, 최소연: 153000 });   // 한 건 = 150,000 × 2명 = 300,000 → 49:51
+assert.deepEqual(splitOwnerPay(300000), { 이강: 147000, 최소연: 153000 });
+const odd = splitOwnerPay(150001); assert.equal(odd.이강 + odd.최소연, 150001); // 반올림해도 합이 맞는다
+assert.deepEqual(splitOwnerPay(0), { 이강: 0, 최소연: 0 });
+const both = [{ rid: "r1", grade: "owner", pay: 150000 }, { rid: "r1", grade: "owner", pay: 150000 }];
+assert.deepEqual(ownerPool(both), { count: 1, pool: 300000 });            // 두 대표를 각각 배정해도 한 건 = 300,000
+assert.deepEqual(ownerPool([{ rid: "r2", grade: "owner", pay: 150000 }]), { count: 1, pool: 300000 }); // 한 분만 배정돼도 건당 300,000
+assert.deepEqual(ownerPool([...both, { rid: "r2", grade: "owner", pay: 150000 }, { rid: "r3", grade: "staff", pay: 75000 }]), { count: 2, pool: 600000 });
+assert.deepEqual(ownerPool([{ rid: "r1", grade: "owner", pay: 147000 }, { rid: "r1", grade: "owner", pay: 153000 }]), { count: 1, pool: 300000 }); // 49:51 두 줄도 한 건 = 300,000
+assert.equal(ownerPay("이강"), 147000);
+assert.equal(ownerPay("최소연"), 153000);
+assert.equal(gradePay("owner", "이강"), 147000);
+assert.equal(gradePay("owner", "최소연"), 153000);
+assert.equal(gradePay("owner", "다른사람"), 150000);
+assert.equal(gradePay("staff", "이강"), 75000);
+assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }, { rid: "r1", grade: "owner", pay: 153000 }]), 1000000); // 두 분 모두 기록: 순수익과 같다
+assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }]), 847000);   // 한 분만 기록: 나머지 153,000도 뺀다
+assert.equal(companyProfit(1000000, [{ rid: "r2", grade: "staff", pay: 75000 }]), 1000000);   // 스태프 정산은 이미 순수익에서 빠져 있다
+const keys = ["2026-10", "2026-11", "2026-12"];
+const rent = { kind: "monthly", amount: 100, date: "2026-09-05", payments: {} as Record<string, string> };
+let o = costOutflowByMonth([rent], keys, "2026-10-10");
+assert.deepEqual([o["2026-10"].mon, o["2026-11"].mon, o["2026-12"].mon], [0, 100, 100]);                     // 10/5 월세는 이미 나간 것으로 본다
+o = costOutflowByMonth([{ ...rent, payments: { "2026-11": "2026-10-20" } }], keys, "2026-10-10");
+assert.deepEqual([o["2026-10"].mon, o["2026-11"].mon, o["2026-12"].mon], [100, 0, 100]);                     // 11월분을 10/20에 미리 지급 → 10월에 나감
+o = costOutflowByMonth([{ ...rent, payments: { "2026-10": "2026-10-05" } }], keys, "2026-10-10");
+assert.equal(o["2026-10"].mon, 0);                                                                           // 기준일 전에 지급한 건은 뺀다
+o = costOutflowByMonth([{ kind: "once", amount: 50, date: "2026-12-30", payments: { "2026-12": "2026-12-01" } }], keys, "2026-10-10");
+assert.equal(o["2026-12"].one, 50);                                                                          // 일회성도 실제 지급일 기준
+const y = costOutflowByMonth([{ ...rent, date: "2026-11-15" }], ["2026-12", "2027-01"], "2026-12-01");
+assert.deepEqual([y["2026-12"].mon, y["2027-01"].mon], [100, 100]);                                          // 연도 넘김
+console.log("financeCalc: all checks passed");
+
+// 예정 예약 포함 누적 회사 자체 수익: 지난 예식은 입력한 현금만, 예정 예식은 잔금 예상 포함, 월 비용은 마지막 예식 달까지
+const all = companyProfitAll(
+  [{ id: "a", date: "2026-11-01", card: 100000, cash: null, total: 400000 }, { id: "b", date: "2026-12-05", card: 100000, cash: null, total: 400000 }],
+  [{ kind: "monthly", amount: 10000, date: "2026-11-01" }],
+  [{ rid: "a", date: "2026-11-01", grade: "staff", pay: 75000, extra: 0 }],
+  0, "2026-11-27",
+);
+assert.deepEqual(all, { profit: 100000 + 400000 - 20000 - 75000, count: 2, unassigned: 1, expectedCash: 300000, endMonth: "2026-12" });
+console.log("companyProfitAll ok");
+
+// 결제 링크: 대기 중인 잔금 링크는 현금에서 빼고 카드로, 결제된 링크는 접수 카드에서 분리
+assert.deepEqual(splitInflow({ total: 400000, card: 100000, cash: null }).cash, 300000);
+const waiting = splitInflow({ total: 400000, card: 100000, cash: null, links: [{ paid: false, amount: 300000, balance: 300000, date: "2026-11-28" }] });
+assert.equal(waiting.cash, 0); assert.equal(waiting.baseCard, 100000); assert.equal(waiting.linkCards.length, 1);
+const done = splitInflow({ total: 400000, card: 400000, cash: null, links: [{ paid: true, amount: 300000, balance: 0, date: "2026-11-28" }] });
+assert.equal(done.cash, 0); assert.equal(done.baseCard, 100000);
+// 추가 하객만 담은 링크(balance 0)는 현장 잔금 현금을 줄이지 않는다
+assert.equal(splitInflow({ total: 400000, card: 100000, cash: null, links: [{ paid: false, amount: 20000, balance: 0, date: "2026-11-28" }] }).cash, 300000);
+console.log("splitInflow ok");
+
+// 현금 수령: card에는 없고 현금으로 센다. 전액 수령이면 그 금액, 일부면 남은 잔금까지 예상
+assert.equal(splitInflow({ total: 750000, card: 100000, cash: null, received: 650000 }).cash, 650000);
+assert.equal(splitInflow({ total: 750000, card: 100000, cash: null, received: 100000 }).cash, 650000);
+assert.equal(companyProfitAll([{ id: "c", date: "2026-11-01", card: 100000, cash: null, total: 750000, received: 650000 }], [], [], 0, "2026-11-28").profit, 750000);
+console.log("현금 수령 ok");

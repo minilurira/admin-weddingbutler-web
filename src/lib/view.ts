@@ -1,23 +1,29 @@
 import type { Reservation } from "@prisma/client";
-import { calcConfirm, planMeta, won } from "@/lib/pricing";
+import { confirmTotalOf, onsiteAmount, PAYMENT_TYPES, planBaseOf, resolvePaymentType, won } from "@/lib/pricing";
 import { BADGE } from "@/lib/badge";
 import type { GridEvent } from "@/lib/calendarGrid";
 
 export function reservationTotal(r: Reservation) {
-  return calcConfirm({ plan: r.confirmPlan, butlers: r.confirmButlers, extraGuests: r.confirmExtraGuests, discount: r.confirmDiscount }).total;
+  return confirmTotalOf(r);
 }
 
 export function toRow(r: Reservation) {
   const badge = BADGE[r.status] ?? BADGE["신규요청"];
+  const total = reservationTotal(r);
+  const paymentType = resolvePaymentType(r.paymentType, r.paidAmount, total);
   return {
     id: r.id,
     customer: r.customer,
-    venueLine: `${r.confirmPlan} · ${r.confirmVenue}`,
+    side: r.side,
+    hasCustomerMemo: r.customerMemo !== "",
+    venueLine: `${r.confirmPlan} · ${r.travelRegion ? `${r.travelRegion} · ` : ""}${r.confirmVenue}`,
     staffLine: `버틀러 ${r.confirmButlers}명`,
     dateLine: r.confirmDate.replace(/-/g, ". "),
-    amountLine: won(reservationTotal(r)),
-    planAmountLine: won(planMeta(r.confirmPlan).base),
+    amountLine: won(total),
+    planAmountLine: won(planBaseOf(r)),
     paidAmountLine: won(r.paidAmount),
+    onsiteAmountLine: won(onsiteAmount(total, r.paidAmount)),
+    paymentTypeLine: paymentType ? PAYMENT_TYPES[paymentType].short : "유형 미지정",
     status: r.status,
     badgeBg: badge.bg,
     badgeColor: badge.color,

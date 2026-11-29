@@ -1,9 +1,13 @@
 import { redirect } from "next/navigation";
+import { waitUntil } from "@vercel/functions";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { calcConfirm, won } from "@/lib/pricing";
+import { won } from "@/lib/pricing";
+import { monthPaidConfirmed } from "@/lib/monthStats";
 import AdminShell from "@/components/AdminShell";
+import { autoBackfillConfirmedEvents } from "@/lib/googleCalendar";
+import { autoRefreshMessageResults } from "@/lib/messageResult";
 
 export const dynamic = "force-dynamic";
 
@@ -11,25 +15,19 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await getServerSession(authOptions);
   if (!session) redirect("/login");
 
-  const [totalCount, confirmed] = await Promise.all([
-    prisma.reservation.count(),
-    prisma.reservation.findMany({ where: { status: "확정" } }),
-  ]);
+  // 예식 전인데 구글 캘린더에 없는 확정 예약을 화면을 막지 않고 뒤에서 채운다 (10분에 한 번)
+  waitUntil(autoBackfillConfirmedEvents());
+  // 알림톡 카카오 최종 결과(수신 완료/실패)를 솔라피에서 확인해 발송 내역에 반영한다 (10분에 한 번)
+  waitUntil(autoRefreshMessageResults());
 
-  const now = new Date();
-  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const monthConfirmed = confirmed.filter((r) => r.confirmDate.startsWith(monthPrefix));
-  const monthAmount = monthConfirmed.reduce(
-    (sum, r) => sum + calcConfirm({ plan: r.confirmPlan, butlers: r.confirmButlers, extraGuests: r.confirmExtraGuests, discount: r.confirmDiscount }).total,
-    0
-  );
+  const [totalCount, month] = await Promise.all([prisma.reservation.count(), monthPaidConfirmed()]);
 
   return (
     <AdminShell
       userName={session.user?.name ?? "관리자"}
       totalCount={totalCount}
-      confirmedCount={monthConfirmed.length}
-      monthAmount={won(monthAmount)}
+      confirmedCount={month.count}
+      monthAmount={won(month.amount)}
     >
       {children}
     </AdminShell>

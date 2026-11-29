@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/cron/reminders?type=day", "schedule": "0 22 * * *" },
+    { "path": "/api/cron/reminders?type=7d", "schedule": "0 1 * * *" },
+    { "path": "/api/cron/butler-notices", "schedule": "0 1 1 * *" },
+    { "path": "/api/cron/butler-day-before", "schedule": "0 0 * * *" },
+    { "path": "/api/cron/ad-status", "schedule": "0 23 * * *" },
+    { "path": "/api/cron/bank-sync", "schedule": "30 21 * * *" }
+  ]
+}

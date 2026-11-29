@@ -40,10 +40,11 @@ export default async function RecordPage({ params }: { params: { id: string } })
       venue: r.confirmVenue,
       butlers: r.confirmButlers,
     },
+    codeUrl: customerUrl(r.id),
     link: link
       ? {
           status: link.status,
-          url: customerUrl(link.token),
+          url: customerUrl(r.id),
           previewUrl: adminPreviewUrl(link.token),
           version: link.version,
           publishedLabel: link.publishedAt ? kstStamp(link.publishedAt) : "",
@@ -52,12 +53,14 @@ export default async function RecordPage({ params }: { params: { id: string } })
         }
       : null,
     initial: {
-      recordMode: link?.recordMode === "sealed" ? ("sealed" as const) : ("opened" as const),
+      // 기록을 처음 만들 때는 고객이 예약 때 고른 봉투 처리 방식(밀봉/개봉 집계)을 기본으로 쓴다
+      recordMode: (link ? link.recordMode : r.envelopeMode) === "sealed" ? ("sealed" as const) : ("opened" as const),
       handoverAt: toKstInput(link?.handoverAt ?? null),
       handoverEnvelopeCount: link?.handoverEnvelopeCount ?? 0,
       receiverLabel: link?.receiverLabel ?? "",
       staffCount: link?.staffCount || r.confirmButlers,
       videoUrl: link?.videoUrl ?? "",
+      videoUrl2: link?.videoUrl2 ?? "",
       entries: (link?.entries ?? []).map((e) => ({
         envelopeNo: e.envelopeNo,
         side: e.side === "신부측" ? ("신부측" as const) : ("신랑측" as const),
