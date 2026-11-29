@@ -5,6 +5,8 @@ import { toCalendarEvent } from "@/lib/view";
 import { monthPaidConfirmed } from "@/lib/monthStats";
 import FullCalendar from "@/components/FullCalendar";
 import { blocksByDate } from "@/lib/blockData";
+import { Suspense } from "react";
+import { AdStatusSection, AdStatusLoading } from "@/components/AdStatusCard";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,12 @@ export default async function DashboardPage() {
           <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.45, color: "#3E4C5C" }}>이번 달 결제 확정 {monthPaid.count}건<br />{won(monthPaid.amount)}</div>
           <div style={{ fontSize: 12.5, color: "#7A8794", marginTop: 8 }}>이번 달 예식 투입 버틀러 {staffTotal}명</div>
         </Link>
+      </div>
+
+      <div style={{ marginBottom: 24 }}>
+        <Suspense fallback={<AdStatusLoading />}>
+          <AdStatusSection />
+        </Suspense>
       </div>
 
       <FullCalendar embedded initialYear={year} initialMonth={month} eventsByDate={eventsByDate} blocksByDate={blocks} today={today} />

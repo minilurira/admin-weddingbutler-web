@@ -1,7 +1,7 @@
 import { Card } from "@/components/AnalyticsCharts";
-import type { AdChannelStatus, AdState } from "@/lib/adStatus";
+import { adStatuses, adStatusCheckedAt, type AdChannelStatus, type AdState } from "@/lib/adStatus";
 
-// 유입·검색 맨 위 "광고 상태" 카드. 매체마다 켜짐/꺼짐/미연결과 캠페인별 상태를 보여 준다.
+// 대시보드 "광고 상태" 카드. 매체마다 켜짐/꺼짐/미연결과 캠페인별 상태를 보여 준다.
 
 const BADGE: Record<AdState, { text: string; color: string; bg: string }> = {
   on: { text: "켜짐", color: "#2F7A55", bg: "#E6F3EC" },
@@ -56,6 +56,28 @@ export function AdStatusCard({ list, checkedAt }: { list: AdChannelStatus[]; che
             </div>
           );
         })}
+      </div>
+    </Card>
+  );
+}
+
+/** 매체 API를 그 자리에서 조회해 카드를 그린다. 대시보드에서 <Suspense>로 감싸 나머지 화면을 먼저 보여 준다. */
+export async function AdStatusSection() {
+  const list = await adStatuses(true); // 새로고침할 때마다 매체에서 바로 조회
+  return <AdStatusCard list={list} checkedAt={adStatusCheckedAt()} />;
+}
+
+/** 조회하는 동안 보이는 자리 표시 */
+export function AdStatusLoading() {
+  return (
+    <Card title="광고 상태" sub="매체에서 확인 중…">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 12 }}>
+        {["네이버 검색광고", "구글 검색광고", "인스타(메타)", "당근"].map((label) => (
+          <div key={label} style={{ background: "var(--wb-bg-2)", borderRadius: 16, padding: "14px 16px", minHeight: 74 }}>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>{label}</div>
+            <div style={{ fontSize: 13, color: "#A79BA1", marginTop: 6 }}>확인 중…</div>
+          </div>
+        ))}
       </div>
     </Card>
   );

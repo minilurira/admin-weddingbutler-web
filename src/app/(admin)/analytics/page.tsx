@@ -5,8 +5,6 @@ import { ga4Configured, ga4ConfigProblem, ga4Summary, type Ga4Summary } from "@/
 import { searchAdConfigured, keywordVolumes, trackedKeywords, type KeywordVolume } from "@/lib/naverSearchAd";
 import { Card, Notice, StatTile, DailyBars, RankList } from "@/components/AnalyticsCharts";
 import { FunnelChart } from "@/components/FunnelChart";
-import { AdStatusCard } from "@/components/AdStatusCard";
-import { adStatuses, adStatusCheckedAt } from "@/lib/adStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +30,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
 
   const gaReady = ga4Configured();
   const adReady = searchAdConfigured();
-  const [biz, ga, kw, adState] = await Promise.all([
+  const [biz, ga, kw] = await Promise.all([
     businessStats(period),
     gaReady
       ? ga4Summary({ startDate: period.start, endDate: period.end }, { startDate: period.prevStart, endDate: period.prevEnd }).then(
@@ -46,7 +44,6 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
           (e: unknown) => ({ data: [] as KeywordVolume[], error: e instanceof Error ? e.message : String(e) })
         )
       : Promise.resolve({ data: [] as KeywordVolume[], error: null as string | null }),
-    adStatuses(true), // 새로고침할 때마다 매체에서 바로 조회
   ]);
 
   const g = ga.data;
@@ -77,10 +74,6 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
             </Link>
           );
         })}
-      </div>
-
-      <div style={{ marginBottom: 18 }}>
-        <AdStatusCard list={adState} checkedAt={adStatusCheckedAt()} />
       </div>
 
       {!g && (
