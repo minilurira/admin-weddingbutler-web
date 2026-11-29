@@ -93,12 +93,22 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   }
 
   /* 이번 달 집계 */
-  // 수입 리스트는 결제일(예약 접수일) 기준으로 모으고 정렬한다. 예식일은 옆에 함께 보여 준다.
-  const rs = reservations.filter((r) => inMonth(r.paidDate)).sort((a, b) => a.paidDate.localeCompare(b.paidDate) || a.date.localeCompare(b.date));
+  // 수입은 예식한 달 기준으로 잡는다(버틀러 정산도 예식 달 기준). 예약금·잔금 링크·현장 현금이 모두 예식 달 수입이 된다.
+  // 카드 입금 예정일은 결제 건마다 실제 결제일 기준으로 따로 보여 준다.
+  const rs = reservations.filter((r) => inMonth(r.date)).sort((a, b) => a.date.localeCompare(b.date) || a.paidDate.localeCompare(b.paidDate));
   const card = rs.reduce((s, r) => s + r.card, 0);
   const cash = rs.reduce((s, r) => s + (r.cash ?? r.received), 0);
   const fee = rs.reduce((s, r) => s + feeOf(r.card), 0);
   const gross = card + cash, income = gross - fee;
+  // 참고용: 이 달에 실제로 카드 결제된 합계(결제일 기준, 예식 달과 무관). 예약금·잔금 링크·차액 링크를 결제한 날로 센다.
+  const paidInMonth = (() => {
+    let sum = 0, n = 0;
+    for (const r of reservations) {
+      const sp = splitInflow(r);
+      for (const c of [{ amount: sp.baseCard, date: r.paidDate }, ...sp.linkCards.filter((l) => l.paid)]) if (c.amount > 0 && inMonth(c.date)) { sum += c.amount; n++; }
+    }
+    return { sum, n };
+  })();
   const monthly = costs.filter((c) => c.kind === "monthly" && c.date.slice(0, 7) <= month).reduce((s, c) => s + c.amount, 0);
   const once = costs.filter((c) => c.kind === "once" && inMonth(c.date)).reduce((s, c) => s + c.amount, 0);
   const ms = shifts.filter((s) => inMonth(s.date)).sort((a, b) => a.date.localeCompare(b.date));
@@ -168,9 +178,9 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
   const curProj = projection.find((p) => p.m === month);
   const lowest = projection.reduce((a, p) => (p.end < a.end ? p : a), projection[0]);
   const maxAbs = Math.max(...projection.map((p) => Math.abs(p.end)), 1);
-  /* 사업 기간 누적: 가장 이른 기록(결제일·비용 날짜·참석일)의 달부터 이번 달까지, 달마다 위 이번 달 집계와 같은 식으로 계산해 더한다. */
+  /* 사업 기간 누적: 가장 이른 기록(예식일·비용 날짜·참석일)의 달부터 이번 달까지, 달마다 위 이번 달 집계와 같은 식으로 계산해 더한다. */
   const endMonth = data.today.slice(0, 7);
-  const startMonth = [...reservations.map((r) => r.paidDate), ...costs.map((c) => c.date), ...shifts.map((x) => x.date)].filter(Boolean).map((d) => d.slice(0, 7)).sort()[0] ?? endMonth;
+  const startMonth = [...reservations.map((r) => r.date), ...costs.map((c) => c.date), ...shifts.map((x) => x.date)].filter(Boolean).map((d) => d.slice(0, 7)).sort()[0] ?? endMonth;
   const monthRows = (() => {
     const out: { m: string; gross: number; fee: number; income: number; cost: number; net: number; unpaid: number }[] = [];
     let [y, m] = startMonth.split("-").map(Number);
@@ -178,7 +188,7 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
       if (m > 12) { m = 1; y++; }
       const key = `${y}-${String(m).padStart(2, "0")}`;
       if (key > endMonth) break;
-      const rm = reservations.filter((r) => r.paidDate.startsWith(key));
+      const rm = reservations.filter((r) => r.date.startsWith(key));
       const g = rm.reduce((a, r) => a + r.card + (r.cash ?? r.received), 0), f = rm.reduce((a, r) => a + feeOf(r.card), 0);
       const mon = costs.filter((c) => c.kind === "monthly" && c.date.slice(0, 7) <= key).reduce((a, c) => a + c.amount, 0);
       const one = costs.filter((c) => c.kind === "once" && c.date.startsWith(key)).reduce((a, c) => a + c.amount, 0);
@@ -282,6 +292,10 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
                 onBlur={(e) => { const v = parseFloat(e.target.value.replace(",", ".")); if (Number.isFinite(v) && v !== settings.feeRate) run(() => saveSettings({ feeRate: v }), "수수료율을 저장했습니다."); }} /></div>
             <p className="note" style={{ margin: "0 0 6px", flex: 1, minWidth: 220 }}>카드결제 금액에만 적용됩니다. 신용카드 3.2%는 부가세 별도라서 실제로는 {(settings.feeRate * 1.1).toFixed(2)}%({settings.feeRate}% × 1.1)를 뺍니다. 수수료는 결제 후 {CARD_SETTLE_BUSINESS_DAYS}영업일에 입금(정산)될 때 PG가 미리 떼고 보냅니다.</p>
           </div></div>
+          <div className="box"><h2>이번 달 실제 카드 결제 <small className="sub">결제일 기준 · 참고용</small></h2>
+            <b className="num" style={{ fontSize: 20 }}>{won(paidInMonth.sum)}</b> <small className="sub">{paidInMonth.n}건 (예약금·잔금 링크·차액 링크를 결제한 날 기준)</small>
+            <p className="note">위 수입은 예식한 달 기준이라 이 금액과 다를 수 있어요. 예약금은 예식 몇 달 전에 결제되기 때문입니다. 카드사·이니시스 내역과 맞춰 볼 때 이 금액을 보세요. 확정된 예약만 셉니다.</p>
+          </div>
           <div className="box"><h2>결제수단별 수입</h2>
             <div className="bar" role="img" aria-label={`카드 ${gross ? Math.round((card / gross) * 100) : 0}%`}>
               <i style={{ width: `${gross ? (card / gross) * 100 : 0}%`, background: "var(--card)" }} />
@@ -293,24 +307,27 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
               <span style={{ ["--c" as string]: "var(--bad)" }}>카드수수료 <b className="num neg">−{won(fee)}</b></span>
             </div>
           </div>
-          <div className="box"><h2>예약별 수입 <small className="sub">확정된 예약 · 결제일 순</small></h2>
+          <div className="box"><h2>예약별 수입 <small className="sub">이 달에 예식한 확정 예약 · 예식일 순 (예약금·잔금 링크·현장 현금 모두 예식 달 수입)</small></h2>
             <div className="scroll"><table style={{ minWidth: 860 }}>
-              <thead><tr><th>결제일</th><th>예식일</th><th>예약</th><th className="r">카드결제</th><th className="r">카드수수료</th><th className="r">현금결제</th><th className="r">실수입</th><th>카드 입금 예정 <small className="sub">(예상)</small></th><th>상태</th></tr></thead>
+              <thead><tr><th>예식일</th><th>카드 결제일</th><th>예약</th><th className="r">카드결제</th><th className="r">카드수수료</th><th className="r">현금결제</th><th className="r">실수입</th><th>카드 입금 예정 <small className="sub">(예상)</small></th><th>상태</th></tr></thead>
               <tbody>
-                {rs.length === 0 && <tr><td colSpan={9} className="empty">이 달에 결제된 확정 예약이 없습니다.</td></tr>}
+                {rs.length === 0 && <tr><td colSpan={9} className="empty">이 달에 예식인 확정 예약이 없습니다.</td></tr>}
                 {rs.map((r) => {
-                  const f = feeOf(r.card), unentered = r.cash === null && (r.received === 0 || r.received < r.total - r.card);
+                  // 카드 결제를 건별로 나눈다: 접수 때 결제 + 결제된 링크(잔금·차액). 대기 중 링크는 아직 수입이 아니다.
+                  const sp = splitInflow(r);
+                  const pays = [{ amount: sp.baseCard, date: r.paidDate, label: "예약 결제" }, ...sp.linkCards.filter((l) => l.paid).map((l) => ({ amount: l.amount, date: l.date, label: "링크 결제" }))].filter((c) => c.amount > 0);
+                  const f = feeOf(r.card), unentered = r.cash === null && r.total - r.card > 0 && r.received < r.total - r.card;
                   return (
                     <tr key={r.id}>
-                      <td className="num">{md(r.paidDate)}</td>
                       <td className="num">{md(r.date)}</td>
+                      <td className="num" style={{ whiteSpace: "nowrap" }}>{pays.length ? pays.map((c, i) => <div key={i}>{md(c.date)} <small className="sub">{c.label}</small></div>) : "-"}</td>
                       <td>{r.couple}<br /><small className="sub">{r.id} · {r.plan}</small></td>
-                      <td className="r num">{won(r.card)}</td>
+                      <td className="r num">{won(r.card)}{pays.length > 1 && pays.map((c, i) => <div key={i}><small className="sub">{c.label} {won(c.amount)}</small></div>)}</td>
                       <td className="r num neg">{f ? `−${won(f)}` : "-"}</td>
                       <td className="r"><input className="cell num" key={`${r.id}:${r.cash}`} inputMode="numeric" defaultValue={r.cash ?? ""} placeholder={r.received ? `수령 ${r.received.toLocaleString("ko-KR")}` : `예상 ${Math.max(0, r.total - r.card).toLocaleString("ko-KR")}`} aria-label={`${r.couple} 현금결제 금액`}
                         onBlur={(e) => { const t = e.target.value.trim(); const next = t === "" ? null : toInt(t); if (next !== r.cash) run(() => setCash(r.id, next)); }} /></td>
                       <td className="r num"><b>{won(r.card - f + (r.cash ?? r.received))}</b></td>
-                      <td className="num">{(() => { const d = addBusinessDays(r.paidDate, CARD_SETTLE_BUSINESS_DAYS); return <>{md(d)}<br /><small className="sub">{won(r.card - f)}{d <= data.today ? " · 입금일 경과" : ""}</small></>; })()}</td>
+                      <td className="num">{pays.length ? pays.map((c, i) => { const d = addBusinessDays(c.date, CARD_SETTLE_BUSINESS_DAYS); return <div key={i}>{md(d)} <small className="sub">{won(c.amount - feeOf(c.amount))}{d <= data.today ? " · 입금일 경과" : ""}</small></div>; }) : "-"}</td>
                       <td>{unentered ? (r.date > data.today ? <span className="pill mute">예식 전</span> : <span className="pill warn">잔금 확인 필요</span>) : <span className="pill good">수금 완료</span>}</td>
                     </tr>
                   );
@@ -318,7 +335,7 @@ export default function FinanceView({ data, view = "finance" }: { data: FinanceD
               </tbody>
               <tfoot><tr><td colSpan={3}>합계</td><td className="r num">{won(card)}</td><td className="r num neg">−{won(fee)}</td><td className="r num">{won(cash)}</td><td className="r num">{won(income)}</td><td colSpan={2} /></tr></tfoot>
             </table></div>
-            <p className="note">월은 결제일(예약 접수일) 기준입니다. 카드결제는 예약에 기록된 결제 금액(홈페이지 결제·결제 링크)에서 "현금 수령" 기록을 뺀 값입니다. "현금 수령"으로 기록한 돈은 현금으로 셉니다. 현금결제는 예식 당일 받은 잔금을 입력하세요(칸을 벗어나면 저장). 예식일이 아직 안 지난 예약은 잔금이 비어 있어도 "예식 전"으로 표시합니다. 실수입 = 카드결제 − 카드수수료 + 현금결제. 취소된 예약은 포함하지 않습니다. "카드 입금 예정"은 결제 후 7영업일에 수수료를 뗀 금액이 들어온다고 가정한 예상입니다. 실제 입금일과 입금액은 이니시스 정산 내역을 연동하면 보여 드릴 수 있습니다.</p>
+            <p className="note">월은 예식일 기준입니다(버틀러 정산과 같은 달). 예약금·잔금 링크·차액 링크 결제와 현장 현금이 모두 예식한 달 수입이 됩니다. 카드결제는 예약에 기록된 결제 금액(홈페이지 결제·결제 링크)에서 "현금 수령" 기록을 뺀 값입니다. "현금 수령"으로 기록한 돈은 현금으로 셉니다. 현금결제는 예식 당일 받은 잔금을 입력하세요(칸을 벗어나면 저장). 예식일이 아직 안 지난 예약은 잔금이 비어 있어도 "예식 전"으로 표시합니다. 실수입 = 카드결제 − 카드수수료 + 현금결제. 취소된 예약은 포함하지 않습니다. "카드 입금 예정"은 결제 건마다 그 결제일로부터 7영업일에 수수료를 뗀 금액이 들어온다고 가정한 예상입니다. 실제 입금일과 입금액은 이니시스 정산 내역을 연동하면 보여 드릴 수 있습니다.</p>
           </div>
         </section>
       )}
