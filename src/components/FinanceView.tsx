@@ -823,11 +823,11 @@ const CSS = `
 .fin .okbox { background:var(--good-bg); color:var(--good); border-radius:12px; padding:10px 14px; font-weight:600; font-size:13.5px; }
 .fin .rcp-field { grid-column:1 / -1; }
 .fin .rcp { display:flex; flex-direction:column; gap:8px; }
-.fin .rcp-btns { display:flex; flex-wrap:wrap; gap:8px; }
+.fin .rcp-attach { position:relative; align-self:flex-start; }
+.fin .rcp-menu { position:absolute; left:0; top:calc(100% + 6px); z-index:20; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 8px 24px rgba(30,20,26,.14); padding:6px; display:flex; flex-direction:column; min-width:200px; }
+.fin .rcp-menu button { text-align:left; padding:12px 14px; font-size:14.5px; font-weight:600; border-radius:10px; white-space:nowrap; }
 .fin .btn.ghost { background:#fff; color:var(--accent); border:1px solid var(--line); padding:10px 14px; }
 .fin .btn.ghost:hover { background:var(--soft); }
-.fin .rcp-cam { display:none; }
-@media (pointer:coarse) { .fin .rcp-cam { display:inline-block; } }
 .fin .rcp-list, .fin .rcp-files { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
 .fin .rcp-list li, .fin .rcp-files li { display:flex; align-items:center; gap:10px; background:#fff; border-radius:12px; padding:6px 8px; min-width:0; }
 .fin .rcp-list img, .fin .rcp-thumb img { width:44px; height:44px; object-fit:cover; border-radius:8px; display:block; }

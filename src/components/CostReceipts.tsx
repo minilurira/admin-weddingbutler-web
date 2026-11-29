@@ -63,6 +63,7 @@ export function ReceiptPicker({ files, onChange, id }: { files: File[]; onChange
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState("");
+  const [menu, setMenu] = useState(false); // 휴대폰·폴드: [첨부하기]를 누르면 카메라/사진·파일 중에 고른다
   const previews = useMemo(() => files.map((f) => (typeOf(f).startsWith("image/") ? URL.createObjectURL(f) : "")), [files]);
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
 
@@ -74,11 +75,28 @@ export function ReceiptPicker({ files, onChange, id }: { files: File[]; onChange
     if (!e) onChange(next);
   }
 
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent | TouchEvent) => { if (!(e.target as Element).closest?.(".rcp-attach")) setMenu(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("touchstart", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("touchstart", close); };
+  }, [menu]);
+
+  // PC(마우스)는 카메라가 없으니 바로 파일 선택창, 터치 기기는 고르는 메뉴를 연다
+  const attach = () => (window.matchMedia("(pointer:coarse)").matches ? setMenu((m) => !m) : fileRef.current?.click());
+  const pick = (ref: typeof fileRef) => { setMenu(false); ref.current?.click(); };
+
   return (
     <div className="rcp">
-      <div className="rcp-btns">
-        <button type="button" className="btn ghost rcp-cam" onClick={() => camRef.current?.click()}>📷 카메라로 찍기</button>
-        <button type="button" className="btn ghost" id={id} onClick={() => fileRef.current?.click()}>📎 사진·파일 선택</button>
+      <div className="rcp-attach">
+        <button type="button" className="btn ghost" id={id} aria-haspopup="menu" aria-expanded={menu} onClick={attach}>📎 첨부하기</button>
+        {menu && (
+          <div className="rcp-menu" role="menu">
+            <button type="button" role="menuitem" onClick={() => pick(camRef)}>📷 카메라로 찍기</button>
+            <button type="button" role="menuitem" onClick={() => pick(fileRef)}>🖼️ 사진·파일 선택</button>
+          </div>
+        )}
       </div>
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
       <input ref={fileRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
