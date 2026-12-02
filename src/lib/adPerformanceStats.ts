@@ -5,9 +5,20 @@ export const AD_PERIODS = [
   { key: "7d", label: "최근 7일" },
   { key: "month", label: "이번 달" },
 ] as const;
-export type AdPeriodKey = (typeof AD_PERIODS)[number]["key"];
+/** 기본 기간 키, 또는 지난 달을 가리키는 "YYYY-MM" */
+export type AdPeriodKey = string;
 
-export const toAdPeriod = (v: unknown): AdPeriodKey => AD_PERIODS.find((p) => p.key === v)?.key ?? "7d";
+/** 오늘(한국 시간 YYYY-MM-DD) 기준 전월 "YYYY-MM" */
+export const prevMonthKey = (today: string) => {
+  const [y, m] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+};
+
+/** 알 수 없는 값은 최근 7일. "YYYY-MM"은 이번 달이면 "month", 미래면 이번 달, 과거면 그대로 */
+export const toAdPeriod = (v: unknown, today: string): AdPeriodKey => {
+  if (typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) return v >= today.slice(0, 7) ? "month" : v;
+  return AD_PERIODS.find((p) => p.key === v)?.key ?? "7d";
+};
 
 /** 날짜는 모두 한국 시간 YYYY-MM-DD, 양 끝 포함 */
 export interface AdRange { start: string; end: string; prevStart: string; prevEnd: string }
@@ -22,6 +33,11 @@ const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 export function adRange(key: AdPeriodKey, today: string): AdRange {
   const [y, m, d] = today.split("-").map(Number);
   const now = Date.UTC(y, m - 1, d);
+  if (/^\d{4}-\d{2}$/.test(key)) {
+    // 지난 달: 그 달 전체를 그 앞 달 전체와 비교
+    const [ky, km] = key.split("-").map(Number);
+    return { start: iso(Date.UTC(ky, km - 1, 1)), end: iso(Date.UTC(ky, km, 0)), prevStart: iso(Date.UTC(ky, km - 2, 1)), prevEnd: iso(Date.UTC(ky, km - 1, 0)) };
+  }
   if (key === "month") {
     const prevLast = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
     return {
