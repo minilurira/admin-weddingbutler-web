@@ -86,7 +86,7 @@ function teamLabel(names: string[]): string {
 }
 
 /** 배정 기록 하나에 대해, 보낼 때가 됐고 아직 안 보냈으면 그 버틀러에게 보낸다. 화면·크론에 보여 줄 결과 문구를 돌려준다. */
-export async function notifyButlerShift(shiftId: string, mode: "assign" | "month" = "assign", today = kstToday()): Promise<{ sent: boolean; detail: string }> {
+export async function notifyButlerShift(shiftId: string, mode: "assign" | "month" | "resend" = "assign", today = kstToday()): Promise<{ sent: boolean; detail: string }> {
   await ensureFinanceTables();
   const shift = await prisma.butlerShift.findUnique({ where: { id: shiftId }, include: { butler: true } });
   if (!shift) return { sent: false, detail: "배정 없음" };
@@ -101,7 +101,8 @@ export async function notifyButlerShift(shiftId: string, mode: "assign" | "month
   if (!shift.butler.phone) return { sent: false, detail: "휴대폰 번호 미등록" };
 
   await ensureMessageLogTable();
-  const already = await prisma.messageLog.findFirst({
+  // "resend"는 관리자가 배정 카드의 [다시 보내기]로 직접 보낼 때라 받은 기록이 있어도 보낸다 (2026-12-06)
+  const already = mode === "resend" ? null : await prisma.messageLog.findFirst({
     where: {
       reservationId: r.id, kind: KIND, status: "sent", variables: { contains: `"_butlerId":"${shift.butlerId}"` },
       // 1일 발송은 이번 달(한국 1일 0시 이후)에 받은 기록이 있을 때만 건너뛴다
