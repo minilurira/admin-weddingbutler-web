@@ -55,6 +55,6 @@ export async function loadFinanceData(): Promise<FinanceData> {
     })),
     costs: costs.map((c) => ({ id: c.id, name: c.name, amount: c.amount, kind: c.kind === "monthly" ? "monthly" : "once", date: c.date, memo: c.memo, payments: parsePayments(c.payments), receipts: parseReceipts(c.receipts) })),
     butlers: butlers.map((b) => ({ id: b.id, name: b.name, grade: b.grade, bankName: b.bankName, accountNumber: b.accountNumber, accountHolder: b.accountHolder, phone: b.phone })),
-    shifts: shifts.map((s) => ({ id: s.id, butlerId: s.butlerId, date: s.date, rid: s.reservationId, grade: s.grade, pay: s.pay, extra: s.extra, paid: s.paid, paidDate: s.paidDate })),
+    shifts: shifts.map((s) => ({ id: s.id, butlerId: s.butlerId, date: s.date, rid: s.reservationId, grade: s.grade, pay: s.pay, extra: s.extra, ownerGift: s.ownerGift, ownerGiftFrom: s.ownerGiftFrom, paid: s.paid, paidDate: s.paidDate })),
   };
 }

@@ -19,6 +19,9 @@ export interface AssignedView {
   hasPhone: boolean;
   pay: number;
   extra: number;
+  /** 오너가 본인 몫에서 떼주는 돈과 주는 오너 */
+  ownerGift: number;
+  ownerGiftFrom: string;
   paid: boolean;
 }
 
@@ -70,7 +73,7 @@ export async function loadAssignment(reservationId: string): Promise<AssignmentV
     date,
     side: r.side,
     plan: r.confirmPlan,
-    assigned: shifts.map((s) => ({ shiftId: s.id, butlerId: s.butlerId, name: s.butler.name, grade: s.grade, side: s.side, hasPhone: Boolean(s.butler.phone), pay: s.pay, extra: s.extra, paid: s.paid })),
+    assigned: shifts.map((s) => ({ shiftId: s.id, butlerId: s.butlerId, name: s.butler.name, grade: s.grade, side: s.side, hasPhone: Boolean(s.butler.phone), pay: s.pay, extra: s.extra, ownerGift: s.ownerGift, ownerGiftFrom: s.ownerGiftFrom, paid: s.paid })),
     butlers: butlers.map((b) => ({ id: b.id, name: b.name, grade: b.grade, busyAt: busy.has(b.id) ? busy.get(b.id)! : null })),
     share: {
       confirmed: r.status === "확정",

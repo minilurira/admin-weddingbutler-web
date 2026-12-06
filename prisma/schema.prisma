@@ -221,6 +221,9 @@ model ButlerShift {
   pay           Int
   // 스페셜 차지: 오너가 기본 정산금 외에 추가로 지급하는 돈
   extra         Int      @default(0)
+  // 오너가 본인 몫에서 이 버틀러에게 떼주기로 한 돈과 주는 오너("이강" | "최소연" | ""). 버틀러 받는 돈에 더하고 그 오너 몫에서 뺀다(회사 비용은 그대로)
+  ownerGift     Int      @default(0)
+  ownerGiftFrom String   @default("")
   paid          Boolean  @default(false)
   // 실제로 버틀러에게 입금한 날짜 ("YYYY-MM-DD"). 입금 전에는 빈 문자열.
   paidDate      String   @default("")

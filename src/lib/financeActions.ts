@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
-import { gradePay, isButlerGrade } from "@/lib/financeCalc";
+import { gradePay, isButlerGrade, isOwnerName } from "@/lib/financeCalc";
 import { bankManageUrl, syncBank } from "@/lib/bankSync";
 import { RECEIPT_MAX_FILES, RECEIPT_PATH, createReceiptUploads, parseReceipts, receiptExists, removeReceipts, signReceiptUrls, type Receipt } from "@/lib/receipts";
 
@@ -216,7 +216,7 @@ export async function updateShiftGrade(id: string, grade: string) {
   if (!isButlerGrade(grade)) throw new Error("등급을 확인해 주세요.");
   const shift = await prisma.butlerShift.findUnique({ where: { id }, include: { butler: { select: { name: true } } } });
   if (!shift) return;
-  await prisma.butlerShift.update({ where: { id }, data: { grade, pay: gradePay(grade, shift.butler.name) } });
+  await prisma.butlerShift.update({ where: { id }, data: { grade, pay: gradePay(grade, shift.butler.name), ...(grade === "owner" ? { ownerGift: 0, ownerGiftFrom: "" } : {}) } });
   done();
   // 오너 등급으로 바뀌면 기다리던 스태프 업무 배정 알림톡이 이때 나갈 수 있다
   if (grade === "owner") await notifyReservationButlers(shift.reservationId);
@@ -226,6 +226,20 @@ export async function updateShiftExtra(id: string, extra: number) {
   await guard();
   await prisma.butlerShift.updateMany({ where: { id }, data: { extra: money(extra) } });
   done();
+}
+
+/** 오너가 본인 몫에서 이 버틀러에게 떼주는 돈. amount가 0이면 지운다. 오너 등급 기록에는 넣을 수 없다. */
+export async function updateShiftGift(id: string, amount: number, from: string) {
+  await guard();
+  const v = money(amount);
+  if (v > 0 && !isOwnerName(from)) throw new Error("떼주는 오너를 골라 주세요.");
+  const shift = await prisma.butlerShift.findUnique({ where: { id }, select: { grade: true } });
+  if (!shift) return;
+  if (shift.grade === "owner" && v > 0) throw new Error("오너 등급 기록에는 넣을 수 없어요.");
+  await prisma.butlerShift.update({ where: { id }, data: { ownerGift: v, ownerGiftFrom: v > 0 ? from : "" } });
+  done();
+  revalidatePath("/dashboard");
+  revalidatePath("/reservations");
 }
 
 /** 지급 완료로 처리하고 실제 입금일을 기록한다. 날짜를 안 주면 오늘(한국시간). paid=false면 날짜도 지운다. */

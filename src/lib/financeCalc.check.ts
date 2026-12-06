@@ -97,3 +97,10 @@ import { shiftsForSettlement } from "./financeCalc";
   assert.deepEqual(shiftsForSettlement(sh, res), [{ rid: "a" }, { rid: "b" }]);
   console.log("shiftsForSettlement ok");
 }
+
+// 오너가 떼주는 돈
+import { butlerPayout, ownerGiftsBy } from "./financeCalc";
+assert.equal(butlerPayout({ pay: 75000, extra: 0, ownerGift: 20000 }), 95000);
+assert.equal(shiftTotal({ pay: 75000, extra: 0 }), 75000); // 회사 비용은 떼주는 돈 제외
+assert.deepEqual(ownerGiftsBy([{ ownerGift: 20000, ownerGiftFrom: "최소연" }, { ownerGift: 5000, ownerGiftFrom: "이강" }, { ownerGift: 3000, ownerGiftFrom: "" }]), { 이강: 5000, 최소연: 20000 });
+console.log("ownerGift ok");

@@ -47,6 +47,20 @@ export const shiftTotal = (s: { pay: number; extra: number }): number => s.pay +
 export const OWNER_HEADCOUNT = 2;
 /** 오너 버틀러 정산금을 두 대표가 나누는 비율 (%). 합이 100이어야 한다. */
 export const OWNER_SPLIT = { 이강: 49, 최소연: 51 } as const;
+export type OwnerName = keyof typeof OWNER_SPLIT;
+export const OWNER_NAMES = Object.keys(OWNER_SPLIT) as OwnerName[];
+export const isOwnerName = (v: unknown): v is OwnerName => typeof v === "string" && v in OWNER_SPLIT;
+
+/** 버틀러가 실제로 받는 돈 = 기본 정산금 + 스페셜 차지 + 오너가 본인 몫에서 떼주는 돈.
+ * 회사 비용·통장 예상은 shiftTotal(떼주는 돈 제외)을 쓴다: 버틀러에게 더 나가는 만큼 그 오너에게 덜 나가서 회사 돈은 그대로다. */
+export const butlerPayout = (s: { pay: number; extra: number; ownerGift?: number }): number => s.pay + s.extra + (s.ownerGift ?? 0);
+
+/** 오너별로 떼준 돈 합계 */
+export function ownerGiftsBy(shifts: readonly { ownerGift?: number; ownerGiftFrom?: string }[]): Record<OwnerName, number> {
+  const out = Object.fromEntries(OWNER_NAMES.map((n) => [n, 0])) as Record<OwnerName, number>;
+  for (const s of shifts) if (s.ownerGift && isOwnerName(s.ownerGiftFrom)) out[s.ownerGiftFrom] += s.ownerGift;
+  return out;
+}
 
 /** 오너 정산금 합계를 이강:최소연 = 49:51로 나눈다. 이강 몫을 원 단위로 반올림하고 나머지를 최소연 몫으로 해서 합이 항상 정확히 맞는다. */
 export function splitOwnerPay(pool: number): { 이강: number; 최소연: number } {

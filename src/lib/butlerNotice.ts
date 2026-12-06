@@ -123,7 +123,7 @@ export async function notifyButlerShift(shiftId: string, mode: "assign" | "month
     "#{deskSide}": deskSideLabel(shift.side, r.side, couple),
     // 버틀러팀: 보내는 시점에 이 예약에 배정된 같은 쪽 버틀러(본인 포함, 2026-12-06 루리님 요청)
     "#{team}": teamLabel(team.map((t) => t.butler.name)),
-    "#{pay}": won(shift.pay + shift.extra),
+    "#{pay}": won(shift.pay + shift.extra + shift.ownerGift), // 오너가 떼주는 돈 포함 (버틀러가 실제로 받는 돈)
   };
   return sendButlerStaffAlimtalk(r.id, shift.butlerId, shift.butler.phone, variables);
 }
