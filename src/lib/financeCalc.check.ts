@@ -69,3 +69,21 @@ assert.equal(splitInflow({ total: 750000, card: 100000, cash: null, received: 65
 assert.equal(splitInflow({ total: 750000, card: 100000, cash: null, received: 100000 }).cash, 650000);
 assert.equal(companyProfitAll([{ id: "c", date: "2026-11-01", card: 100000, cash: null, total: 750000, received: 650000 }], [], [], 0, "2026-11-28").profit, 750000);
 console.log("현금 수령 ok");
+
+// 종소세 추정·5월·대표 찾기 (대시보드 "내 정산")
+import { estimateIncomeTax, nextTaxMonth, partnerOf, projectedBalanceAt } from "./financeCalc";
+assert.equal(estimateIncomeTax(0), 0);
+assert.equal(estimateIncomeTax(10_000_000), 660_000);        // 6% = 600,000 + 지방 60,000
+assert.equal(estimateIncomeTax(30_000_000), 3_564_000);      // 15% − 126만 = 324만 + 지방 32.4만
+assert.equal(estimateIncomeTax(100_000_000), 21_516_000);    // 35% − 1,544만 = 1,956만 + 지방 195.6만
+assert.deepEqual(nextTaxMonth("2026-12-07"), { month: "2027-05", endDate: "2027-05-31", incomeYear: 2026 });
+assert.deepEqual(nextTaxMonth("2027-05-20"), { month: "2027-05", endDate: "2027-05-31", incomeYear: 2026 });
+assert.deepEqual(nextTaxMonth("2027-06-01"), { month: "2028-05", endDate: "2028-05-31", incomeYear: 2027 });
+assert.equal(partnerOf("이강"), "이강");
+assert.equal(partnerOf("최소연 대표"), "최소연");
+assert.equal(partnerOf("관리자"), null);
+// 잔액: 11/2 카드 100,000(수수료 3,520) → 11/11 입금, 12/31 비용 50,000
+const bi = { reservations: [{ date: "2026-12-20", couple: "A", card: 100000, cash: 0, total: 100000, received: 0, paidDate: "2026-11-02", links: [] }], costs: [{ kind: "once", name: "x", amount: 50000, date: "2026-12-31", payments: {} }], shifts: [] };
+assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2026-12-30"), 96480);
+assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2027-05-31"), 46480);
+console.log("financeCalc ok");
