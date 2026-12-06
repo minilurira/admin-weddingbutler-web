@@ -8,7 +8,7 @@ import { customerUrl, homepageUrl } from "@/lib/records";
 // 감사 인사 화면(/t/<entry token 또는 code>)은 홈페이지에 있고, /api/public/guestbook/* 로 읽고 쓴다.
 
 /** 동의 문구가 바뀌면 올린다 (하객이 동의한 문구 버전을 줄마다 남긴다) */
-export const CONSENT_VERSION = "2026-12-06";
+export const CONSENT_VERSION = "2026-12-06b"; // b: 개인정보 동의 [필수]로 변경
 /** 마케팅 동의가 없는 번호는 예식 30일 뒤 지운다 */
 export const PHONE_RETENTION_DAYS = 30;
 /** 감사 인사 페이지는 예식 180일 뒤 닫는다 */
