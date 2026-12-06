@@ -40,9 +40,10 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
   const rawPhone = digitsOnly(String(body.phone ?? ""));
   if (!side) return NextResponse.json({ error: "side", message: "신랑측·신부측을 골라 주세요." }, { status: 400 });
   if (!name) return NextResponse.json({ error: "name", message: "이름을 적어 주세요." }, { status: 400 });
-  if ((privacy || marketing) && !validPhone(rawPhone)) return NextResponse.json({ error: "phone", message: "휴대폰 번호를 확인해 주세요." }, { status: 400 });
-  // 동의가 하나도 없으면 번호는 저장하지 않는다
-  const phone = privacy || marketing ? rawPhone : "";
+  // 개인정보 수집·이용 동의와 휴대폰 번호는 필수 (2026-12-06 루리 결정, 동의 문구 버전 2026-12-06b)
+  if (!validPhone(rawPhone)) return NextResponse.json({ error: "phone", message: rawPhone ? "휴대폰 번호를 확인해 주세요." : "휴대폰 번호를 적어 주세요." }, { status: 400 });
+  if (!privacy) return NextResponse.json({ error: "consent_required", message: "[필수] 개인정보 수집·이용에 동의해 주세요." }, { status: 400 });
+  const phone = rawPhone;
 
   const ipHash = hashIp(String(body.ip ?? ""));
   const since = new Date(Date.now() - WINDOW_MS);
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
     side, name, phone, message, ipHash,
     privacyConsentAt: privacy ? now : null,
     marketingConsentAt: marketing ? now : null,
-    consentVersion: privacy || marketing ? CONSENT_VERSION : "",
+    consentVersion: CONSENT_VERSION,
   };
   const existing = phone ? await prisma.guestbookEntry.findFirst({ where: { guestbookId: g.id, phone }, orderBy: { createdAt: "desc" } }) : null;
   if (existing) {
