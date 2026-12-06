@@ -7,12 +7,13 @@ import { CARD } from "@/lib/badge";
 import { formatStamp, isWeddingPast, sortByUpcoming } from "@/lib/format";
 import ReservationListControls from "@/components/ReservationListControls";
 import { getReservationSource } from "@/lib/reservationSource";
+import { getReservationEmail } from "@/lib/reservationEmail";
 import { listCashReceipts } from "@/lib/cashReceipt";
 import ReservationDetail, { type DetailReservation } from "@/components/ReservationDetail";
 
 export const dynamic = "force-dynamic";
 
-function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>, cashReceipts: DetailReservation["cashReceipts"], source: string, guestbook: DetailReservation["guestbook"]): DetailReservation {
+function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>, cashReceipts: DetailReservation["cashReceipts"], source: string, guestbook: DetailReservation["guestbook"], email: string): DetailReservation {
   return {
     guestbook,
     id: r.id,
@@ -20,6 +21,7 @@ function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>
     couple: r.couple,
     side: r.side,
     phone: r.phone,
+    email,
     createdAtLabel: formatStamp(r.requestedAt),
     wishDateLabel: r.wishDateLabel,
     venueLabel: r.venueLabel,
@@ -234,7 +236,7 @@ export default async function ReservationsPage({
       {selected && (
         <ReservationDetail
           key={selected.id}
-          reservation={buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id), await guestbookSummary(selected.id))}
+          reservation={buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id), await guestbookSummary(selected.id), await getReservationEmail(selected.id))}
           backHref={`/reservations?${listParams.toString()}`}
           className={explicitlyOpened ? undefined : "wb-detail-pane-closed"}
         />
