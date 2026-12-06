@@ -1,0 +1,82 @@
+"use server";
+
+import { getServerSession } from "next-auth";
+import { revalidatePath } from "next/cache";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { MESSAGE_MAX, cleanPhotoPaths, cleanText, createPhotoUploads, ensureGuestbookTables, getOrCreateGuestbook, parsePhotos, removePhotos } from "@/lib/guestbook";
+import { sendGuestThanks, sendSetupNotice } from "@/lib/guestbookSend";
+
+async function requireSession() {
+  const session = await getServerSession(authOptions);
+  if (!session) throw new Error("로그인이 필요합니다.");
+  return session;
+}
+
+function revalidate(reservationId: string) {
+  revalidatePath(`/reservations/${reservationId}/guestbook`);
+  revalidatePath("/reservations");
+}
+
+/** 감사 인사 페이지(사진·문구·서명) 저장. 관리자는 감사 인사를 보낸 뒤에도 고칠 수 있다. */
+export async function saveThanksPage(reservationId: string, input: { groomName: string; brideName: string; message: string; photos: string[] }) {
+  await requireSession();
+  const g = await getOrCreateGuestbook(reservationId);
+  const photos = cleanPhotoPaths(g.id, input.photos);
+  const before = parsePhotos(g.photos).map((p) => p.path);
+  await prisma.guestbook.update({
+    where: { id: g.id },
+    data: {
+      photos: JSON.stringify(photos),
+      message: cleanText(input.message, MESSAGE_MAX),
+      groomName: cleanText(input.groomName, 20).replace(/\n/g, " "),
+      brideName: cleanText(input.brideName, 20).replace(/\n/g, " "),
+    },
+  });
+  await removePhotos(before.filter((p) => !photos.some((x) => x.path === p)));
+  revalidate(reservationId);
+  return { message: "감사 인사 페이지를 저장했습니다." };
+}
+
+export async function createGuestbookPhotoUploads(reservationId: string, files: { type: string; size: number }[]) {
+  await requireSession();
+  const g = await getOrCreateGuestbook(reservationId);
+  return createPhotoUploads(g.id, files);
+}
+
+export async function resendSetupNotice(reservationId: string) {
+  await requireSession();
+  const r = await sendSetupNotice(reservationId, true);
+  revalidate(reservationId);
+  return { ok: r.sent, message: r.sent ? `사진·문구 올리기 안내를 보냈습니다. (${r.detail})` : `보내지 못했습니다: ${r.detail}` };
+}
+
+export async function sendThanksNow(reservationId: string) {
+  await requireSession();
+  const r = await sendGuestThanks(reservationId);
+  revalidate(reservationId);
+  if (!r.configured) return { ok: false, message: "솔라피 설정이 없어 보내지 못했습니다." };
+  if (!r.ok && !r.failed) return { ok: false, message: "보낼 하객이 없습니다." };
+  return { ok: r.ok > 0, message: `감사 인사를 ${r.ok}명에게 보냈습니다 (${r.channel})${r.failed ? `. ${r.failed}명은 실패했어요` : ""}.` };
+}
+
+export async function deleteGuestEntry(entryId: string) {
+  await requireSession();
+  await ensureGuestbookTables();
+  const e = await prisma.guestbookEntry.delete({ where: { id: entryId }, include: { guestbook: { select: { reservationId: true } } } });
+  revalidate(e.guestbook.reservationId);
+  return { message: "방명록 한 줄을 지웠습니다." };
+}
+
+/** 마케팅 수신 거부(동의 철회). 감사 인사 동의도 없으면 번호까지 지운다. */
+export async function revokeMarketing(entryId: string) {
+  await requireSession();
+  await ensureGuestbookTables();
+  const e = await prisma.guestbookEntry.findUniqueOrThrow({ where: { id: entryId }, include: { guestbook: { select: { reservationId: true } } } });
+  await prisma.guestbookEntry.update({
+    where: { id: entryId },
+    data: { marketingConsentAt: null, ...(e.privacyConsentAt ? {} : { phone: "", phoneDeletedAt: new Date() }) },
+  });
+  revalidate(e.guestbook.reservationId);
+  return { message: "마케팅 수신 동의를 철회 처리했습니다." };
+}

@@ -8,6 +8,7 @@ import { calcConfirm, envelopeModeName, eventDiscount, isEnvelopeMode, isPayment
 import { formatWishDateLabel, isWeddingPast } from "@/lib/format";
 import { getInquiry, updateInquiries } from "@/lib/inquiries";
 import { sendConfirmAlimtalk, sendReminderAlimtalk } from "@/lib/alimtalk";
+import { sendSetupNotice } from "@/lib/guestbookSend";
 import { sendNewReservationKakaoWorkNotice } from "@/lib/kakaowork";
 import { requestPaymentCancel } from "@/lib/paymentCancel";
 import { claimCancel, finishCancel, releaseCancel } from "@/lib/cancel";
@@ -124,6 +125,12 @@ export async function confirmReservation(id: string, fields: ConfirmFieldsInput)
   // 운영자 구글 캘린더에 예식 1시간 전 일정을 만들거나(재확정이면) 고친다. 실패해도 확정은 유지된다.
   const calendar = await syncReservationEvent(updated);
 
+  // 신랑신부에게 QR 방명록·감사 인사 페이지의 사진·문구 올리기 안내를 한 번 보낸다. 실패해도 확정은 유지된다.
+  const setup = await sendSetupNotice(updated.id).catch((e) => {
+    logError(`[guestbook] setup notice failed for ${updated.id}`, e);
+    return { sent: false, detail: "전송 실패" };
+  });
+
   // 운영팀 카카오워크 알림방(신규 예약 알림과 같은 방)에도 확정 사실을 알린다. 실패해도 확정은 유지된다.
   const onsite = onsiteAmount(price.total, updated.paidAmount);
   await sendNewReservationKakaoWorkNotice(
@@ -135,6 +142,7 @@ export async function confirmReservation(id: string, fields: ConfirmFieldsInput)
       `결제: ${paymentTypeName(updated.paymentType, updated.paidAmount, price.total)} · 결제 ${won(updated.paidAmount)} · 현장(현금) ${won(onsite)}`,
       `고객 알림톡: ${result.detail}`,
       `구글 캘린더: ${calendar.detail}`,
+      `감사 페이지 안내: ${setup.detail}`,
     ].join("\n")
   );
 

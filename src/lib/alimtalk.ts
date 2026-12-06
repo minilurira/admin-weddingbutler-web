@@ -513,3 +513,101 @@ export async function sendSpecialLinkAlimtalk(phone: string, variables: Record<s
     return false;
   }
 }
+
+/** 예약 확정 후 신랑신부에게 보내는 "사진·감사 문구 올리기" 안내 (SOLAPI_TEMPLATE_THANKS_SETUP).
+ * 변수: #{customer} #{weddingDate} #{venue} #{recordCode}(버튼 주소 https://report.weddingbutler.co.kr/#{recordCode} — 축의 기록 주소, 예식 전엔 방명록 메뉴만 열림).
+ * 템플릿 ID가 없으면 같은 내용을 문자(LMS)로 보낸다. 본문은 src/lib/guestbookText.ts */
+export async function sendThanksSetupAlimtalk(reservationId: string, phone: string, variables: Record<string, string>, fallbackText: string): Promise<{ sent: boolean; detail: string }> {
+  const svc = client();
+  const from = process.env.SOLAPI_SENDER_PHONE;
+  const pfId = process.env.SOLAPI_PF_ID;
+  const templateId = process.env.SOLAPI_TEMPLATE_THANKS_SETUP || "";
+  const useTemplate = Boolean(templateId && pfId);
+  const log = (outcome: { status: "sent" | "failed" | "skipped"; detail?: string }, groupId?: string) =>
+    useTemplate ? logKakao(reservationId, "감사 페이지 안내", phone, templateId, variables, outcome, false, groupId)
+      : recordMessage({ reservationId, kind: "감사 페이지 안내", channel: "문자", recipient: phone, content: fallbackText, status: outcome.status, detail: outcome.detail });
+  if (!svc || !from) {
+    await log({ status: "skipped", detail: "솔라피 설정이 없어 보내지 않았습니다." });
+    return { sent: false, detail: "미설정" };
+  }
+  try {
+    const result = await svc.send({ to: digitsOnly(phone), from, text: fallbackText, ...(useTemplate ? { kakaoOptions: { pfId: pfId!, templateId, variables: await onlyTemplateVariables(templateId, variables), disableSms: false } } : {}) });
+    logSendResult(reservationId, result);
+    const reason = failureFor(result, phone);
+    await log(reason ? { status: "failed", detail: reason } : { status: "sent" }, result.groupInfo.groupId);
+    return reason ? { sent: false, detail: reason } : { sent: true, detail: useTemplate ? "알림톡" : "문자" };
+  } catch (err) {
+    logError(`[alimtalk] Solapi thanks-setup send failed for ${reservationId}`, err);
+    await log({ status: "failed", detail: err instanceof Error ? err.message : "전송 실패" });
+    return { sent: false, detail: "전송 실패" };
+  }
+}
+
+export interface GuestThanksMessage {
+  entryId: string;
+  phone: string;
+  variables: Record<string, string>;
+  fallbackText: string;
+}
+
+/** 하객 감사 인사 (SOLAPI_TEMPLATE_GUEST_THANKS) 여러 명에게 한 번에 보낸다. 100명씩 나눠 보낸다.
+ * 변수: #{guest} #{couple} #{token}(버튼 주소 https://weddingbutler.co.kr/t/#{token}).
+ * 템플릿 ID가 없으면 문자(LMS)로 보낸다. 줄마다 성공/실패를 돌려주고, 발송 내역에는 요약 한 줄만 남긴다. */
+export async function sendGuestThanksBatch(reservationId: string, messages: GuestThanksMessage[]): Promise<{ results: Record<string, { ok: boolean; detail: string }>; channel: string; configured: boolean }> {
+  const svc = client();
+  const from = process.env.SOLAPI_SENDER_PHONE;
+  const pfId = process.env.SOLAPI_PF_ID;
+  const templateId = process.env.SOLAPI_TEMPLATE_GUEST_THANKS || "";
+  const useTemplate = Boolean(templateId && pfId);
+  const channel = useTemplate ? "알림톡" : "문자";
+  const results: Record<string, { ok: boolean; detail: string }> = {};
+  if (!svc || !from) return { results, channel, configured: false };
+
+  let allowed: string[] | null = null;
+  if (useTemplate) {
+    try {
+      const tpl = await loadTemplate(templateId);
+      allowed = tpl ? Array.from(templateVariableNames(tpl)) : null;
+    } catch {
+      allowed = null;
+    }
+  }
+  const pick = (vars: Record<string, string>) => (allowed ? Object.fromEntries(Object.entries(vars).filter(([k]) => allowed!.includes(k))) : vars);
+
+  let groupId = "";
+  for (let i = 0; i < messages.length; i += 100) {
+    const chunk = messages.slice(i, i + 100);
+    try {
+      const result = await svc.send(chunk.map((m) => ({
+        to: digitsOnly(m.phone),
+        from,
+        text: m.fallbackText,
+        ...(useTemplate ? { kakaoOptions: { pfId: pfId!, templateId, variables: pick(m.variables), disableSms: false } } : {}),
+      })));
+      logSendResult(reservationId, result);
+      groupId ||= result.groupInfo.groupId;
+      const failed = new Map(result.failedMessageList.map((f) => [f.to ?? "", f.statusMessage || f.statusCode || "실패"]));
+      for (const m of chunk) {
+        const reason = failed.get(digitsOnly(m.phone));
+        results[m.entryId] = reason ? { ok: false, detail: String(reason) } : { ok: true, detail: channel };
+      }
+    } catch (err) {
+      logError(`[alimtalk] Solapi guest-thanks batch failed for ${reservationId}`, err);
+      for (const m of chunk) results[m.entryId] = { ok: false, detail: err instanceof Error ? err.message : "전송 실패" };
+    }
+  }
+  const ok = Object.values(results).filter((r) => r.ok).length;
+  const fail = Object.keys(results).length - ok;
+  await recordMessage({
+    reservationId,
+    kind: "하객 감사 인사",
+    channel: useTemplate ? "알림톡" : "문자",
+    recipient: `하객 ${messages.length}명`,
+    templateId: useTemplate ? templateId : undefined,
+    variables: useTemplate ? { ...(messages[0]?.variables ?? {}), ...(groupId ? { _solapiGroupId: groupId } : {}) } : undefined,
+    content: useTemplate ? "" : messages[0]?.fallbackText ?? "",
+    status: ok > 0 ? "sent" : "failed",
+    detail: `${ok}명 보냄${fail ? `, ${fail}명 실패` : ""}`,
+  });
+  return { results, channel, configured: true };
+}
