@@ -2,17 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { won } from "@/lib/pricing";
-import { toCalendarEvent } from "@/lib/view";
-import FullCalendar from "@/components/FullCalendar";
-import CollapseOnPhone from "@/components/CollapseOnPhone";
-import { blocksByDate } from "@/lib/blockData";
 import { loadDashboard, type UpcomingWedding } from "@/lib/dashboardData";
 import { ga4Configured, ga4Summary } from "@/lib/ga4";
 import { kstStartOf, resolvePeriod } from "@/lib/analyticsData";
 
 export const dynamic = "force-dynamic";
 
-// 대시보드 (2026-12-06 개편): 지금 할 일 3개 · 다가오는 예식 7일 · 이번 달 숫자(+광고·유입) · 예식 후 할 일 · 캘린더
+// 대시보드 (2026-12-06 개편): 지금 할 일 3개 · 다가오는 예식 7일 · 이번 달 숫자(+광고·유입) · 예식 후 할 일. 캘린더는 캘린더 메뉴에서 본다
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const card: React.CSSProperties = { background: "#FFFFFF", border: "1px solid var(--wb-line-2, #EEE7EB)", borderRadius: 18, padding: "18px 20px", minWidth: 0 };
 const h2: React.CSSProperties = { margin: "0 0 12px", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "baseline", gap: 8 };
@@ -91,11 +87,8 @@ async function Traffic() {
 }
 
 export default async function DashboardPage() {
-  const [d, confirmedAll, blocks] = await Promise.all([loadDashboard(), prisma.reservation.findMany({ where: { status: "확정" } }), blocksByDate()]);
-
-  const [year, month] = d.today.split("-").map(Number);
-  const eventsByDate: Record<string, ReturnType<typeof toCalendarEvent>[]> = {};
-  for (const it of confirmedAll) (eventsByDate[it.confirmDate] ??= []).push(toCalendarEvent(it));
+  const d = await loadDashboard();
+  const month = Number(d.today.slice(5, 7));
 
   const adOff = d.ads.filter((a) => a.state === "off").length;
   const adStyle = { on: OK, off: BAD, error: WARN, unknown: MUTED } as const;
@@ -177,10 +170,6 @@ export default async function DashboardPage() {
           </section>
         </div>
       </div>
-
-      <CollapseOnPhone title="캘린더">
-        <FullCalendar embedded initialYear={year} initialMonth={month - 1} eventsByDate={eventsByDate} blocksByDate={blocks} today={d.today} />
-      </CollapseOnPhone>
     </main>
   );
 }
