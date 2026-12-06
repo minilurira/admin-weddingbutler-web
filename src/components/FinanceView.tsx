@@ -4,18 +4,19 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
+  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
 import type { BankView } from "@/lib/bankSync";
+import { taxPlan } from "@/lib/settlementCalc";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, costOutflowEvents, gradePay, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
-  settings: { feeRate: number; bankDate: string; bankBalance: number };
+  settings: { feeRate: number; bankDate: string; bankBalance: number; incomeTax: Record<string, number> };
   bank: BankView;
   reservations: { id: string; date: string; couple: string; plan: string; total: number; card: number; paidDate: string; cash: number | null; received: number; links: FinanceLink[] }[];
   costs: { id: string; name: string; amount: number; kind: "once" | "monthly"; date: string; memo: string; payments: Record<string, string>; receipts: Receipt[] }[];
@@ -124,50 +125,18 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
      출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료로 기록한 건은 실제 지급일에, 미지급 건은 예정일에 나가되
      예정일이 이미 지났으면 오늘 나가는 것으로 본다(아직 통장에 있는 돈). 지난 달 말 잔액은 "확정", 이번 달 이후는 "예상". */
   const today = data.today, todayMonth = today.slice(0, 7);
-  const bizStart = [
-    ...reservations.flatMap((r) => [r.card > 0 ? r.paidDate : "", ...r.links.filter((l) => l.paid).map((l) => l.date)]),
-    ...costs.map((c) => c.date),
-    ...shifts.map((x) => x.date),
-  ].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0] ?? today;
-  const base = (() => { const d = new Date(`${bizStart}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
-  type Ev = { date: string; type: "card" | "cash" | "mon" | "one" | "pay"; amount: number; label: string; note?: string };
+  const bizStart = bankBizStart(data, today);
+  const base = dayBefore(bizStart);
+  type Ev = BankEvent;
+  // 사업 시작 달부터 (이번 달 + 5개월) 또는 지금 보고 있는 달 중 늦은 달까지
   const keys = (() => {
-    // 사업 시작 달부터 (이번 달 + 5개월) 또는 지금 보고 있는 달 중 늦은 달까지
     let [ly, lm] = todayMonth.split("-").map(Number);
     lm += 5;
     while (lm > 12) { lm -= 12; ly++; }
-    const last = [`${ly}-${String(lm).padStart(2, "0")}`, month].sort()[1];
-    const out: string[] = [];
-    let [y, m] = bizStart.slice(0, 7).split("-").map(Number);
-    for (let k = `${y}-${String(m).padStart(2, "0")}`; k <= last && out.length < 240; ) {
-      out.push(k);
-      m++;
-      if (m > 12) { m = 1; y++; }
-      k = `${y}-${String(m).padStart(2, "0")}`;
-    }
-    return out;
+    return monthKeys(bizStart, [`${ly}-${String(lm).padStart(2, "0")}`, month].sort()[1]);
   })();
-  // 날짜별 입출금 건. 월별 표와 날짜별 표가 같은 건에서 나오므로 합계가 항상 맞는다.
-  const events: Ev[] = (() => {
-    const ev: Ev[] = [];
-    for (const r of reservations) {
-      const split = splitInflow(r);
-      // 카드: 결제 후 7영업일에 수수료를 뗀 금액이 입금. 접수 때 결제분 + 결제 링크분(대기 중이면 기한일에 결제되는 것으로 예상)
-      for (const c of [{ amount: split.baseCard, date: r.paidDate, note: "결제" }, ...split.linkCards.map((l) => ({ amount: l.amount, date: l.date, note: l.paid ? "링크 결제" : "링크 결제 대기" }))]) {
-        const settle = addBusinessDays(c.date, CARD_SETTLE_BUSINESS_DAYS);
-        if (settle > base && keys.includes(settle.slice(0, 7)) && c.amount > 0) ev.push({ date: settle, type: "card", amount: c.amount - feeOf(c.amount), label: r.couple, note: `카드 ${won(c.amount)} − 수수료 ${won(feeOf(c.amount))} (${c.note} ${md(c.date)})` });
-      }
-      const cash = split.cash; // 현금: 예식 당일
-      if (r.date > base && keys.includes(r.date.slice(0, 7)) && cash > 0) ev.push({ date: r.date, type: "cash", amount: cash, label: r.couple, note: r.cash !== null ? "현금" : r.received >= cash ? "현금 수령" : "잔금 예상(총액−카드)" });
-    }
-    for (const e of costOutflowEvents(costs, keys, base, today)) ev.push({ date: e.when, type: e.kind === "once" ? "one" : "mon", amount: e.amount, label: e.name, note: e.paid ? "지급 완료" : "미지급" });
-    for (const x of shifts) {
-      // 버틀러: 지급한 건은 실제 지급일에, 미지급은 참석일에(참석일이 지났으면 오늘) 나간다
-      const when = x.paid && x.paidDate ? x.paidDate : x.date < today ? today : x.date;
-      if (when > base && keys.includes(when.slice(0, 7))) ev.push({ date: when, type: "pay", amount: shiftTotal(x), label: `${data.butlers.find((b) => b.id === x.butlerId)?.name ?? "버틀러"} 정산`, note: x.paid ? "지급 완료" : "미지급" });
-    }
-    return ev.sort((a, b) => a.date.localeCompare(b.date));
-  })();
+  // 날짜별 입출금 건. 월별 표와 날짜별 표가 같은 건에서 나오므로 합계가 항상 맞는다. (계산은 src/lib/financeCalc.ts bankEvents — 대시보드 "내 정산"과 공용)
+  const events: Ev[] = bankEvents(data, settings.feeRate, keys, base, today, (id) => data.butlers.find((b) => b.id === id)?.name ?? "버틀러");
   const projection = (() => {
     let bal = 0;
     return keys.map((key) => {
@@ -711,6 +680,29 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             </table></div>
             <p className="note">입금 예정은 카드결제는 결제일 + {CARD_SETTLE_BUSINESS_DAYS}영업일(주말·공휴일 제외)에 수수료를 뗀 금액이, 현금은 예식일에 들어오는 것으로 계산합니다. 아직 입력하지 않은 잔금은 &quot;총액 − 카드결제&quot;로 예상합니다. 결제 링크는 링크로 결제한 날이 결제일입니다. 비용과 버틀러 정산은 지급 완료로 기록한 건은 실제 지급일에, 아직 지급하지 않은 건은 예정일(월 비용의 시작일 일자, 일회성 비용의 날짜, 버틀러는 참석일)에 나가는 것으로 보고, 예정일이 이미 지났는데 미지급이면 오늘 나가는 것으로 봅니다(아직 통장에 있는 돈). 사업 첫 기록일 전날 잔액을 0원으로 두고 계산하므로 사업 시작 전부터 있던 돈이나 대표 개인 입금은 들어 있지 않습니다. 지난 달 비용·정산을 나중에 지급 완료로 기록하면 그 달 확정 잔액도 바뀝니다.</p>
           </div>
+          {(() => {
+            const t = taxPlan(data);
+            const bal = projectedBalanceAt(data, settings.feeRate, today, t.endDate);
+            const after = bal - t.tax, sp = splitOwnerPay(Math.max(0, after));
+            return (
+              <div className="box"><h2>종합소득세 후 배분 <small className="sub">{t.month.slice(0, 4)}년 {Number(t.month.slice(5))}월 말 · {t.incomeYear}년 귀속 · 이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}</small></h2>
+                <div className="inline" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+                  <div className="field"><label htmlFor="incomeTax">{t.incomeYear}년 귀속 종소세 (지방소득세 포함)</label>
+                    <input id="incomeTax" key={`${t.incomeYear}-${t.entered ?? ""}`} inputMode="numeric" defaultValue={t.entered !== null ? t.entered.toLocaleString("ko-KR") : ""} placeholder={`자동 추정 ${won(t.estimate)}`}
+                      onBlur={(e) => { const raw = e.target.value.trim(); const v = raw ? toInt(raw) : null; if (v !== t.entered) run(() => saveIncomeTax(t.incomeYear, v), v === null ? "입력을 지웠어요. 자동 추정으로 계산합니다." : "종소세 금액을 저장했습니다."); }} /></div>
+                  <p className="note" style={{ margin: "0 0 6px", flex: 1, minWidth: 220 }}>{t.entered !== null ? "입력한 금액으로 계산해요. 칸을 비우면 자동 추정으로 돌아가요." : `입력 전이라 ${t.incomeYear}년 순이익(대표 오너 정산금은 비용에서 빼지 않음) ${won(t.taxBase)}에 기본세율과 지방소득세 10%를 매긴 대략의 금액(${won(t.estimate)})으로 계산해요. 공제·다른 소득은 반영하지 않으니 신고 금액이 나오면 입력해 주세요.`}</p>
+                </div>
+                <table style={{ marginTop: 8 }}><tbody>
+                  <tr><td>{Number(t.month.slice(5))}월 말 통장 잔액 (예상)</td><td className="r num">{won(bal)}</td></tr>
+                  <tr><td>종합소득세 {t.entered !== null ? "(입력)" : "(자동 추정)"}</td><td className="r num">−{won(t.tax)}</td></tr>
+                  <tr><td><b>배분할 금액</b></td><td className={`r num ${after < 0 ? "neg" : ""}`}><b>{won(after)}</b></td></tr>
+                  <tr><td>이강 {OWNER_SPLIT.이강}%</td><td className="r num">{won(sp.이강)}</td></tr>
+                  <tr><td>최소연 {OWNER_SPLIT.최소연}%</td><td className="r num">{won(sp.최소연)}</td></tr>
+                </tbody></table>
+                <p className="note">통장 잔액은 위 월별 표와 같은 예상치라 지금 잡힌 예약·비용·정산만 들어가요. 예약이 늘거나 비용이 생기면 바뀌어요. 각 대표 화면 대시보드의 &quot;내 정산&quot;에도 같은 금액이 나와요.</p>
+              </div>
+            );
+          })()}
           <div className="box"><h2>날짜별 입금·출금 <small className="sub">예상 · 실제 통장 내역과 대조용</small></h2>
             <div className="inline">
               <div className="field"><label htmlFor="bankMonth">달 선택</label>

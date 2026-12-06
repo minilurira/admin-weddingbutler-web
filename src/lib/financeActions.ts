@@ -281,6 +281,21 @@ export async function saveSettings(input: { feeRate?: number; bankDate?: string;
   done();
 }
 
+/** 종합소득세 금액(귀속 연도별). amount가 null이면 입력을 지워 자동 추정으로 되돌린다. */
+export async function saveIncomeTax(year: number, amount: number | null) {
+  await guard();
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new Error("연도를 확인해 주세요.");
+  const key = `incomeTax:${year}`;
+  if (amount === null) await prisma.financeSetting.deleteMany({ where: { key } });
+  else {
+    const v = Math.round(Number(amount));
+    if (!Number.isFinite(v) || v < 0 || v > 10_000_000_000) throw new Error("금액을 확인해 주세요.");
+    await prisma.financeSetting.upsert({ where: { key }, create: { key, value: String(v) }, update: { value: String(v) } });
+  }
+  done();
+  revalidatePath("/dashboard");
+}
+
 /**
  * 결제 건 대사: 홈페이지가 예약 DB와 포트원 결제 기록을 한 건씩 맞춰 본 결과를 받아,
  * 어드민 예약(결제금액·상태)과도 한 번 더 비교한다. 아무것도 바꾸지 않는 읽기 전용 조회.

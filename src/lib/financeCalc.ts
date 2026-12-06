@@ -164,3 +164,103 @@ export function costOutflowByMonth(
   for (const e of costOutflowEvents(costs, keys, base)) out[e.when.slice(0, 7)][e.kind === "once" ? "one" : "mon"] += e.amount;
   return out;
 }
+
+/* ───────── 통장 잔액 예상 (손익관리 통장 잔액 탭과 대시보드 "내 정산"이 같은 계산을 쓴다) ───────── */
+
+const wonText = (n: number) => Math.round(n).toLocaleString("ko-KR") + "원";
+const mdText = (d: string) => d.slice(5).replace("-", "/");
+
+export type BankEventType = "card" | "cash" | "mon" | "one" | "pay";
+export interface BankEvent { date: string; type: BankEventType; amount: number; label: string; note?: string }
+export interface BankInputs {
+  reservations: readonly { date: string; couple: string; card: number; cash: number | null; total: number; received: number; paidDate: string; links: readonly FinanceLink[] }[];
+  costs: readonly { kind: string; name: string; amount: number; date: string; payments: Record<string, string> }[];
+  shifts: readonly { butlerId: string; date: string; pay: number; extra: number; paid: boolean; paidDate: string }[];
+}
+
+/** 사업 첫 기록일(첫 카드 결제·링크 결제·비용·참석일). 그 전날 잔액을 0원으로 둔다. */
+export function bankBizStart(d: BankInputs, today: string): string {
+  return [
+    ...d.reservations.flatMap((r) => [r.card > 0 ? r.paidDate : "", ...r.links.filter((l) => l.paid).map((l) => l.date)]),
+    ...d.costs.map((c) => c.date),
+    ...d.shifts.map((x) => x.date),
+  ].filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort()[0] ?? today;
+}
+
+/** 하루 전 날짜 */
+export const dayBefore = (date: string) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+
+/** from 달부터 to 달까지 "YYYY-MM" 목록 (최대 240개) */
+export function monthKeys(from: string, to: string): string[] {
+  const out: string[] = [];
+  let [y, m] = from.slice(0, 7).split("-").map(Number);
+  for (let k = from.slice(0, 7); k <= to && out.length < 240; ) {
+    out.push(k);
+    m++;
+    if (m > 12) { m = 1; y++; }
+    k = `${y}-${String(m).padStart(2, "0")}`;
+  }
+  return out;
+}
+
+/**
+ * 날짜별 입출금 건. 입금 = 카드는 결제일 + 7영업일에 (카드 − 수수료), 현금은 예식일에 (미입력 잔금은 총액−카드로 예상).
+ * 출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료 건은 실제 지급일에, 미지급 건은 예정일에(이미 지났으면 오늘) 나간다.
+ */
+export function bankEvents(d: BankInputs, feeRate: number, keys: readonly string[], base: string, today: string, butlerName: (id: string) => string = () => "버틀러"): BankEvent[] {
+  const feeOf = (n: number) => cardFee(n, feeRate);
+  const ev: BankEvent[] = [];
+  for (const r of d.reservations) {
+    const split = splitInflow(r);
+    for (const c of [{ amount: split.baseCard, date: r.paidDate, note: "결제" }, ...split.linkCards.map((l) => ({ amount: l.amount, date: l.date, note: l.paid ? "링크 결제" : "링크 결제 대기" }))]) {
+      const settle = addBusinessDays(c.date, CARD_SETTLE_BUSINESS_DAYS);
+      if (settle > base && keys.includes(settle.slice(0, 7)) && c.amount > 0) ev.push({ date: settle, type: "card", amount: c.amount - feeOf(c.amount), label: r.couple, note: `카드 ${wonText(c.amount)} − 수수료 ${wonText(feeOf(c.amount))} (${c.note} ${mdText(c.date)})` });
+    }
+    const cash = split.cash; // 현금: 예식 당일
+    if (r.date > base && keys.includes(r.date.slice(0, 7)) && cash > 0) ev.push({ date: r.date, type: "cash", amount: cash, label: r.couple, note: r.cash !== null ? "현금" : r.received >= cash ? "현금 수령" : "잔금 예상(총액−카드)" });
+  }
+  for (const e of costOutflowEvents(d.costs, keys, base, today)) ev.push({ date: e.when, type: e.kind === "once" ? "one" : "mon", amount: e.amount, label: e.name, note: e.paid ? "지급 완료" : "미지급" });
+  for (const x of d.shifts) {
+    const when = x.paid && x.paidDate ? x.paidDate : x.date < today ? today : x.date;
+    if (when > base && keys.includes(when.slice(0, 7))) ev.push({ date: when, type: "pay", amount: shiftTotal(x), label: `${butlerName(x.butlerId)} 정산`, note: x.paid ? "지급 완료" : "미지급" });
+  }
+  return ev.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** 그 날짜까지의 예상 통장 잔액 (사업 시작 전날 0원부터) */
+export function projectedBalanceAt(d: BankInputs, feeRate: number, today: string, date: string): number {
+  const start = bankBizStart(d, today);
+  const ev = bankEvents(d, feeRate, monthKeys(start, date.slice(0, 7)), dayBefore(start), today);
+  return ev.filter((e) => e.date <= date).reduce((a, e) => a + (e.type === "card" || e.type === "cash" ? e.amount : -e.amount), 0);
+}
+
+/* ───────── 종합소득세 추정 ───────── */
+
+/** 종합소득세 기본세율 (2023년 귀속부터): [과세표준 상한, 세율 %, 누진공제] */
+const INCOME_TAX_BRACKETS: [number, number, number][] = [
+  [14_000_000, 6, 0], [50_000_000, 15, 1_260_000], [88_000_000, 24, 5_760_000], [150_000_000, 35, 15_440_000],
+  [300_000_000, 38, 19_940_000], [500_000_000, 40, 25_940_000], [1_000_000_000, 42, 35_940_000], [Infinity, 45, 65_940_000],
+];
+
+/** 과세표준에 기본세율을 매기고 지방소득세 10%를 더한 대략의 세액 (공제·감면 미반영). 0 이하면 0. */
+export function estimateIncomeTax(taxBase: number): number {
+  if (taxBase <= 0) return 0;
+  const [, rate, deduct] = INCOME_TAX_BRACKETS.find(([cap]) => taxBase <= cap)!;
+  return Math.round((taxBase * rate) / 100 - deduct) + Math.round(((taxBase * rate) / 100 - deduct) / 10);
+}
+
+/** 종소세 내는 다음 5월: 오늘이 1~5월이면 올해 5월, 6월 이후면 내년 5월. 귀속 연도는 그 전 해. */
+export function nextTaxMonth(today: string): { month: string; endDate: string; incomeYear: number } {
+  const y = Number(today.slice(0, 4)) + (Number(today.slice(5, 7)) > 5 ? 1 : 0);
+  return { month: `${y}-05`, endDate: `${y}-05-31`, incomeYear: y - 1 };
+}
+
+/** 지분 비율로 나눈 금액 (이강 몫 반올림, 나머지 최소연). 오너 페이와 같은 비율. */
+export const splitByShare = splitOwnerPay;
+/** 로그인 계정 이름에서 대표를 찾는다 ("이강", "최소연" 포함 여부). 대표가 아니면 null. */
+export function partnerOf(name: string | null | undefined): keyof typeof OWNER_SPLIT | null {
+  const n = (name ?? "").replace(/\s/g, "");
+  if (n.includes("최소연")) return "최소연";
+  if (n.includes("이강")) return "이강";
+  return null;
+}

@@ -5,6 +5,11 @@ import { won } from "@/lib/pricing";
 import { loadDashboard, type UpcomingWedding } from "@/lib/dashboardData";
 import { ga4Configured, ga4Summary } from "@/lib/ga4";
 import { kstStartOf, resolvePeriod } from "@/lib/analyticsData";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { loadFinanceData } from "@/lib/financeData";
+import { partnerOf } from "@/lib/financeCalc";
+import { mySettlement } from "@/lib/settlementCalc";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +91,48 @@ async function Traffic() {
   }
 }
 
+/** 내 정산: 로그인한 대표(이강·최소연) 본인 몫만 보여 준다. 다른 관리자 계정에는 보이지 않는다. */
+async function MySettlement() {
+  const session = await getServerSession(authOptions);
+  const me = partnerOf(session?.user?.name);
+  if (!me) return null;
+  let s: ReturnType<typeof mySettlement>;
+  try {
+    s = mySettlement(await loadFinanceData(), me);
+  } catch (e) {
+    console.error("[dashboard] my settlement failed", e);
+    return <section style={card}><h2 style={h2}>내 정산</h2><div style={{ fontSize: 13, color: "#B4234A" }}>정산 금액을 불러오지 못했어요. 새로고침해 주세요.</div></section>;
+  }
+  const m = Number(s.month.month.slice(5)), mayM = Number(s.may.month.slice(5)), mayY = s.may.month.slice(0, 4);
+  const label: React.CSSProperties = { fontSize: 12, color: "#8C8188" };
+  const big: React.CSSProperties = { fontSize: 22, fontWeight: 800, color: "#7E3855", letterSpacing: "-0.4px" };
+  const small: React.CSSProperties = { fontSize: 11.5, color: "#8C8188", marginTop: 3, lineHeight: 1.5 };
+  return (
+    <section style={card}>
+      <h2 style={h2}>내 정산 <span style={sub}>{s.me} · 지분 {s.ratio}%</span></h2>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", gap: 14 }}>
+        <Link href="/butlers" style={{ color: "#1E1A1C", minWidth: 0 }}>
+          <div style={label}>{m}월 말 정산 예정</div>
+          <div style={big}>{won(s.month.total)}</div>
+          <div style={small}>
+            오너 몫 {won(s.month.ownerShare)} ({s.month.count}건){s.month.extra ? ` + 스페셜 차지 ${won(s.month.extra)}` : ""}
+            {s.month.records > 0 && <><br />{s.month.paid === s.month.records ? "모두 지급 완료" : `지급 완료 ${s.month.paid}/${s.month.records}건`}</>}
+          </div>
+        </Link>
+        <Link href="/finance?tab=bank" style={{ color: "#1E1A1C", minWidth: 0 }}>
+          <div style={label}>{mayY}년 {mayM}월 말 배분 예상 (종소세 후)</div>
+          <div style={big}>{won(s.may.share)}</div>
+          <div style={small}>
+            예상 잔액 {won(s.may.balance)} − 종소세 {won(s.may.tax)}{s.may.entered === null ? "(자동 추정)" : ""}<br />
+            {s.may.afterTax < 0 ? "예상 잔액이 종소세보다 적어 배분할 돈이 없어요" : `= ${won(s.may.afterTax)} × ${s.ratio}%`}
+          </div>
+        </Link>
+      </div>
+      <div style={{ fontSize: 11.5, color: "#A79BA1", marginTop: 12, lineHeight: 1.5 }}>지금 잡힌 예약·비용 기준 예상이에요. 종소세 금액은 손익관리 &gt; 통장 잔액에서 입력할 수 있어요.</div>
+    </section>
+  );
+}
+
 export default async function DashboardPage() {
   const d = await loadDashboard();
   const month = Number(d.today.slice(5, 7));
@@ -120,6 +167,9 @@ export default async function DashboardPage() {
         </section>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
+          <Suspense fallback={null}>
+            <MySettlement />
+          </Suspense>
           <section style={card}>
             <h2 style={h2}>이번 달 숫자 <span style={sub}>{month}월</span></h2>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>

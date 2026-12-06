@@ -114,6 +114,8 @@ export interface FinanceSettings {
   feeRate: number;
   bankDate: string;
   bankBalance: number;
+  /** 귀속 연도별로 입력한 종합소득세 실제(또는 예정) 금액. key "incomeTax:YYYY" */
+  incomeTax: Record<string, number>;
 }
 
 const kstToday = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -127,6 +129,10 @@ export async function getFinanceSettings(): Promise<FinanceSettings> {
     feeRate: Number.isFinite(feeRate) && map.feeRate !== undefined ? feeRate : 3.2, // 신용카드 3.2% (부가세 별도 계약)
     bankDate: /^\d{4}-\d{2}-\d{2}$/.test(map.bankDate ?? "") ? map.bankDate : kstToday(),
     bankBalance: Number.isFinite(bankBalance) && map.bankBalance !== undefined ? bankBalance : 0,
+    incomeTax: Object.fromEntries(Object.entries(map).flatMap(([k, v]) => {
+      const m = /^incomeTax:(\d{4})$/.exec(k), n = Number(v);
+      return m && Number.isFinite(n) ? [[m[1], n]] : [];
+    })),
   };
 }
 
