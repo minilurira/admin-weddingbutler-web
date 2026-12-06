@@ -1,87 +1,186 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { won } from "@/lib/pricing";
 import { toCalendarEvent } from "@/lib/view";
-import { monthPaidConfirmed } from "@/lib/monthStats";
 import FullCalendar from "@/components/FullCalendar";
+import CollapseOnPhone from "@/components/CollapseOnPhone";
 import { blocksByDate } from "@/lib/blockData";
-import { Suspense } from "react";
-import { AdStatusSection, AdStatusLoading } from "@/components/AdStatusCard";
+import { loadDashboard, type UpcomingWedding } from "@/lib/dashboardData";
+import { ga4Configured, ga4Summary } from "@/lib/ga4";
+import { kstStartOf, resolvePeriod } from "@/lib/analyticsData";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage({ searchParams }: { searchParams: { ad?: string } }) {
-  const [items, monthPaid, blocks] = await Promise.all([prisma.reservation.findMany({ orderBy: { requestedAt: "desc" } }), monthPaidConfirmed(), blocksByDate()]);
+// 대시보드 (2026-12-06 개편): 지금 할 일 3개 · 다가오는 예식 7일 · 이번 달 숫자(+광고·유입) · 예식 후 할 일 · 캘린더
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+const card: React.CSSProperties = { background: "#FFFFFF", border: "1px solid var(--wb-line-2, #EEE7EB)", borderRadius: 18, padding: "18px 20px", minWidth: 0 };
+const h2: React.CSSProperties = { margin: "0 0 12px", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "baseline", gap: 8 };
+const sub: React.CSSProperties = { marginLeft: "auto", fontSize: 12, fontWeight: 600, color: "#8C8188" };
+const pill = (bg: string, color: string): React.CSSProperties => ({ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 99, background: bg, color, whiteSpace: "nowrap" });
+const OK = pill("#E3F1E8", "#2B6A45");
+const WARN = pill("#FFF4D6", "#8A6200");
+const BAD = pill("#FBE7EC", "#B4234A");
+const MUTED = pill("#EEECED", "#8A8487");
 
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
-  const today = `${year}-${String(month + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+function md(d: string) {
+  const [y, m, day] = d.split("-").map(Number);
+  return { short: `${String(m).padStart(2, "0")}.${String(day).padStart(2, "0")}`, week: y ? WEEK[new Date(Date.UTC(y, m - 1, day)).getUTCDay()] : "" };
+}
 
-  const newCount = items.filter((it) => it.status === "신규요청").length;
-  const talkingCount = items.filter((it) => it.status === "협의중").length;
-  const confirmedAll = items.filter((it) => it.status === "확정");
-  const monthConfirmed = confirmedAll.filter((it) => it.confirmDate.startsWith(monthPrefix));
-  const staffTotal = monthConfirmed.reduce((sum, it) => sum + it.confirmButlers, 0);
+function Todo({ href, n, label, desc, tone }: { href: string; n: number; label: string; desc: string; tone: "pink" | "blue" | "red" }) {
+  const t = { pink: ["#F7EDF2", "#7E3855", "#9E7286"], blue: ["#EDF0F4", "#3E4C5C", "#7A8794"], red: ["#FDECEC", "#A33A36", "#B4746F"] }[tone];
+  const zero = n === 0;
+  return (
+    <Link href={href} style={{ background: zero ? "#F6F3F5" : t[0], borderRadius: 18, padding: "clamp(14px, 3vw, 18px) clamp(12px, 3vw, 22px)", minHeight: 104, display: "block", minWidth: 0 }}>
+      <div style={{ fontSize: 28, fontWeight: 800, color: zero ? "#A79BA1" : t[1], lineHeight: 1.1 }}>{n}</div>
+      <div style={{ fontSize: 14.5, fontWeight: 800, color: zero ? "#6E646A" : t[1], marginTop: 6 }}>{label}</div>
+      <div style={{ fontSize: 12.5, color: zero ? "#A79BA1" : t[2], marginTop: 4 }}>{desc}</div>
+    </Link>
+  );
+}
 
-  const eventsByDate: Record<string, ReturnType<typeof toCalendarEvent>[]> = {};
-  for (const it of confirmedAll) {
-    if (!eventsByDate[it.confirmDate]) eventsByDate[it.confirmDate] = [];
-    eventsByDate[it.confirmDate].push(toCalendarEvent(it));
+function WeddingRow({ w, today }: { w: UpcomingWedding; today: string }) {
+  const d = md(w.date);
+  const butler = w.need === 0 ? MUTED : w.assigned >= w.need ? OK : w.assigned === 0 ? BAD : WARN;
+  const remind = { delivered: [OK, "7일 전 안내 수신"], sent: [OK, "7일 전 안내"], failed: [BAD, "7일 전 안내 실패"], none: [MUTED, "7일 전 안내 전"] }[w.remind] ?? [MUTED, "7일 전 안내 전"];
+  return (
+    <Link href={`/reservations?id=${w.id}`} style={{ color: "#1E1A1C", display: "flex", flexWrap: "wrap", gap: "6px 12px", padding: "11px 0", borderTop: "1px solid #F3EEF1", alignItems: "center" }}>
+      <div style={{ width: 62, flex: "0 0 62px" }}>
+        <div style={{ fontSize: 14, fontWeight: 800 }}>{d.short}</div>
+        <div style={{ fontSize: 11.5, color: "#8C8188", fontWeight: 600 }}>{w.date === today ? "오늘" : d.week} {w.time}</div>
+      </div>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 700 }}>{w.couple || w.customer} · {w.plan}</div>
+        <div style={{ fontSize: 12, color: "#8C8188", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{w.venue}{w.side ? ` · ${w.side}` : ""}</div>
+      </div>
+      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+        <span style={butler}>버틀러 {w.assigned}/{w.need}</span>
+        <span style={w.guestbook ? OK : WARN}>{w.guestbook ? "방명록 QR" : "QR 미설정"}</span>
+        <span style={remind[0] as React.CSSProperties}>{remind[1] as string}</span>
+      </div>
+    </Link>
+  );
+}
+
+function Delta({ cur, prev }: { cur: number; prev: number }) {
+  const diff = cur - prev;
+  if (diff === 0) return <span style={{ fontSize: 11.5, color: "#8C8188", fontWeight: 700 }}>지난달 같은 날과 같음</span>;
+  return <span style={{ fontSize: 11.5, color: diff > 0 ? "#2E7048" : "#B4234A", fontWeight: 700 }}>지난달 같은 날보다 {diff > 0 ? "+" : ""}{diff}</span>;
+}
+
+/** 최근 7일 유입 요약 (GA4, 10분 캐시라 유입·검색 화면과 같은 조회를 다시 쓴다) */
+async function Traffic() {
+  if (!ga4Configured()) return null;
+  const p = resolvePeriod("7d");
+  try {
+    const [g, requested] = await Promise.all([
+      ga4Summary({ startDate: p.start, endDate: p.end }, { startDate: p.prevStart, endDate: p.prevEnd }),
+      prisma.reservation.count({ where: { requestedAt: { gte: kstStartOf(p.start) } } }),
+    ]);
+    const opens = g.funnel.filter((f) => f.event === "reservation_open").reduce((s, f) => s + f.count, 0);
+    const n = (v: number) => v.toLocaleString("ko-KR");
+    return (
+      <Link href="/analytics" style={{ display: "block", fontSize: 12.5, color: "#6E646A", marginTop: 10, lineHeight: 1.6 }}>
+        최근 7일 방문 {n(g.current.users)} · 카카오 문의 클릭 {n(g.kakaoClicks?.current ?? 0)} · 예약창 열기 {n(opens)} · 예약 신청 {n(requested)}
+      </Link>
+    );
+  } catch {
+    return null;
   }
+}
 
-  const upcoming = confirmedAll
-    .slice()
-    .sort((a, b) => (a.confirmDate < b.confirmDate ? -1 : 1))
-    .slice(0, 4);
+export default async function DashboardPage() {
+  const [d, confirmedAll, blocks] = await Promise.all([loadDashboard(), prisma.reservation.findMany({ where: { status: "확정" } }), blocksByDate()]);
+
+  const [year, month] = d.today.split("-").map(Number);
+  const eventsByDate: Record<string, ReturnType<typeof toCalendarEvent>[]> = {};
+  for (const it of confirmedAll) (eventsByDate[it.confirmDate] ??= []).push(toCalendarEvent(it));
+
+  const adOff = d.ads.filter((a) => a.state === "off").length;
+  const adStyle = { on: OK, off: BAD, error: WARN, unknown: MUTED } as const;
+  const adText = { on: "켜짐", off: "꺼짐", error: "확인 실패", unknown: "확인 전" } as const;
+  const shortFirst = d.short.firstDate ? md(d.short.firstDate).short : "";
 
   return (
     <main style={{ flex: 1, minWidth: 0, padding: "4px clamp(16px, 4vw, 28px) 48px" }}>
-      <h1 style={{ margin: "0 0 22px", fontSize: 27, fontWeight: 800, letterSpacing: "-0.7px" }}>대시보드</h1>
+      <h1 style={{ margin: "0 0 18px", fontSize: 27, fontWeight: 800, letterSpacing: "-0.7px" }}>대시보드</h1>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(178px, 100%), 1fr))", gap: 16, marginBottom: 24 }}>
-        <Link href="/reservations?filter=신규요청" style={{ background: "#F7EDF2", borderRadius: 18, padding: "22px 24px", minHeight: 112, display: "block" }}>
-          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.45, color: "#7E3855" }}>신규 요청 {newCount}건<br />확인이 필요해요</div>
-          <div style={{ fontSize: 12.5, color: "#9E7286", marginTop: 8 }}>협의 후 확정하면 캘린더에 등록됩니다</div>
-        </Link>
-        <Link href="/reservations?filter=협의중" style={{ background: "#F2F1EE", borderRadius: 18, padding: "22px 24px", minHeight: 112, display: "block" }}>
-          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.45, color: "#4E4A43" }}>협의 중 {talkingCount}건<br />응답을 기다리고 있어요</div>
-          <div style={{ fontSize: 12.5, color: "#8A857C", marginTop: 8 }}>대시보드에서 바로 확인하세요</div>
-        </Link>
-        <Link href="/reservations?filter=확정" style={{ background: "#EDF0F4", borderRadius: 18, padding: "22px 24px", minHeight: 112, display: "block" }}>
-          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.45, color: "#3E4C5C" }}>이번 달 결제 확정 {monthPaid.count}건<br />{won(monthPaid.amount)}</div>
-          <div style={{ fontSize: 12.5, color: "#7A8794", marginTop: 8 }}>이번 달 예식 투입 버틀러 {staffTotal}명</div>
-        </Link>
+      <h2 style={h2}>지금 할 일</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "clamp(8px, 2vw, 12px)", marginBottom: 22 }}>
+        <Todo href="/reservations?filter=신규요청" n={d.newCount} label="신규 예약" desc={d.newCount ? "확인 후 확정해 주세요" : "새로 들어온 예약이 없어요"} tone="pink" />
+        <Todo href="/reservations?filter=확정" n={d.confirmedUpcoming} label="확정 예약" desc="예식 전 확정 예약" tone="blue" />
+        <Todo
+          href={d.short.firstId ? `/reservations?id=${d.short.firstId}` : "/reservations?filter=확정"}
+          n={d.short.count}
+          label="버틀러 인원 부족"
+          desc={d.short.count ? `가장 가까운 예식 ${shortFirst}` : "모든 확정 예약 배정 완료"}
+          tone="red"
+        />
       </div>
 
-      <div style={{ marginBottom: 24 }}>
-        <Suspense key={searchParams.ad ?? ""} fallback={<AdStatusLoading />}>
-          <AdStatusSection ad={searchParams.ad} />
-        </Suspense>
-      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 18, marginBottom: 18, alignItems: "start" }}>
+        <section style={card}>
+          <h2 style={h2}>다가오는 예식 <span style={sub}>7일 · {d.week.length}건</span></h2>
+          {d.week.length === 0 && <div style={{ fontSize: 13, color: "#8C8188" }}>7일 안에 확정된 예식이 없어요.</div>}
+          {d.week.map((w) => <WeddingRow key={w.id} w={w} today={d.today} />)}
+        </section>
 
-      <FullCalendar embedded initialYear={year} initialMonth={month} eventsByDate={eventsByDate} blocksByDate={blocks} today={today} />
-
-      <div style={{ marginTop: 18, borderRadius: 18, background: "#F6F3F5", padding: 20 }}>
-        <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 14 }}>다가오는 확정 일정</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))", gap: 14 }}>
-          {upcoming.length === 0 && (
-            <div style={{ fontSize: 13, color: "#8C8188" }}>확정된 일정이 없습니다.</div>
-          )}
-          {upcoming.map((it) => (
-            <Link key={it.id} href={`/reservations?id=${it.id}`} style={{ display: "flex", gap: 12 }}>
-              <div style={{ width: 3, borderRadius: 2, background: "#B0567E", flex: "0 0 3px" }} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: "#1E1A1C" }}>{it.confirmDate.slice(5).replace("-", ".")} {it.confirmTime}</div>
-                <div style={{ fontSize: 12.5, color: "#8C8188", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {it.customer} 님 · {it.confirmVenue}
-                </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
+          <section style={card}>
+            <h2 style={h2}>이번 달 숫자 <span style={sub}>{month}월</span></h2>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <div>
+                <div style={{ fontSize: 12, color: "#8C8188" }}>결제 확정</div>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>{d.month.paidCount}건</div>
+                <Delta cur={d.month.paidCount} prev={d.month.prevPaidCount} />
               </div>
-            </Link>
-          ))}
+              <div>
+                <div style={{ fontSize: 12, color: "#8C8188" }}>결제 확정 금액</div>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>{won(d.month.paidAmount)}</div>
+                <div style={{ fontSize: 11.5, color: "#8C8188" }}>지난달 같은 날 {won(d.month.prevPaidAmount)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 12, color: "#8C8188" }}>이번 달 예식</div>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>{d.month.weddings}건</div>
+                <div style={{ fontSize: 11.5, color: "#8C8188" }}>버틀러 투입 {d.month.staff}명</div>
+              </div>
+              <Link href="/finance" style={{ color: "#1E1A1C" }}>
+                <div style={{ fontSize: 12, color: "#8C8188" }}>이번 달 예식 매출</div>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>{won(d.month.weddingAmount)}</div>
+                <div style={{ fontSize: 11.5, color: "#8C8188" }}>손익관리 수입 기준(예식 달)</div>
+              </Link>
+            </div>
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid #F3EEF1" }}>
+              <Link href="/ads" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                {d.ads.map((a) => <span key={a.key} style={{ ...adStyle[a.state], fontSize: 12, padding: "4px 10px" }}>{a.label.replace(" 검색광고", "").replace("(메타)", "")} {adText[a.state]}</span>)}
+                {adOff > 0 && <span style={{ fontSize: 12, color: "#B4234A", fontWeight: 700 }}>꺼진 광고 {adOff}곳</span>}
+              </Link>
+              <Suspense fallback={<div style={{ fontSize: 12.5, color: "#A79BA1", marginTop: 10 }}>유입 불러오는 중…</div>}>
+                <Traffic />
+              </Suspense>
+            </div>
+          </section>
+
+          <section style={card}>
+            <h2 style={h2}>예식 후 할 일 <span style={sub}>최근 30일</span></h2>
+            {[
+              { label: "축의 기록 영상 올리기", n: d.after.videos, href: "/records" },
+              { label: "하객 감사 인사 안 보냄", n: d.after.thanks, href: "/records" },
+              { label: "추가 하객 차액 미결제", n: d.after.claims, href: "/reservations?filter=확정" },
+            ].map((x, i) => (
+              <Link key={x.label} href={x.href} style={{ color: "#1E1A1C", display: "flex", justifyContent: "space-between", fontSize: 13.5, padding: "9px 0", borderTop: i ? "1px solid #F3EEF1" : "none" }}>
+                <b style={{ fontWeight: 700 }}>{x.label}</b>
+                <span style={{ fontWeight: 800, color: x.n ? "#B0567E" : "#A79BA1" }}>{x.n}건</span>
+              </Link>
+            ))}
+          </section>
         </div>
       </div>
+
+      <CollapseOnPhone title="캘린더">
+        <FullCalendar embedded initialYear={year} initialMonth={month - 1} eventsByDate={eventsByDate} blocksByDate={blocks} today={d.today} />
+      </CollapseOnPhone>
     </main>
   );
 }

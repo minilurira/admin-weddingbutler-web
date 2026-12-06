@@ -9,23 +9,25 @@ import { ToastProvider } from "./ToastContext";
 import { getSidebarStats } from "@/lib/statsActions";
 
 export default function AdminShell({
-  userName, totalCount, confirmedCount, monthAmount, children,
+  userName, totalCount, confirmedCount, monthAmount, failedMessages, adsOff, children,
 }: {
   userName: string;
   totalCount: number;
   confirmedCount: number;
   monthAmount: string;
+  failedMessages: number;
+  adsOff: number;
   children: React.ReactNode;
 }) {
   const mobile = useIsMobile();
   const [navOpen, setNavOpen] = useState(true);
   const [touched, setTouched] = useState(false);
   const pathname = usePathname();
-  const [stats, setStats] = useState({ totalCount, confirmedCount, monthAmount });
+  const [stats, setStats] = useState({ totalCount, confirmedCount, monthAmount, failedMessages, adsOff });
 
   useEffect(() => {
-    setStats({ totalCount, confirmedCount, monthAmount });
-  }, [totalCount, confirmedCount, monthAmount]);
+    setStats({ totalCount, confirmedCount, monthAmount, failedMessages, adsOff });
+  }, [totalCount, confirmedCount, monthAmount, failedMessages, adsOff]);
 
   // 레이아웃은 화면을 옮겨도 다시 그려지지 않으니 하단 숫자는 이동할 때마다 새로 받는다.
   useEffect(() => {
@@ -57,6 +59,8 @@ export default function AdminShell({
             totalCount={stats.totalCount}
             confirmedCount={stats.confirmedCount}
             monthAmount={stats.monthAmount}
+            failedMessages={stats.failedMessages}
+            adsOff={stats.adsOff}
           />
         )}
         {mobile && navOpen && (

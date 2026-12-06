@@ -5,9 +5,11 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { won } from "@/lib/pricing";
 import { monthPaidConfirmed } from "@/lib/monthStats";
+import { sidebarBadges } from "@/lib/sidebarBadges";
 import AdminShell from "@/components/AdminShell";
 import { autoBackfillConfirmedEvents } from "@/lib/googleCalendar";
 import { autoRefreshMessageResults } from "@/lib/messageResult";
+import { migrateHoldStatus } from "@/lib/statusMigration";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +21,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   waitUntil(autoBackfillConfirmedEvents());
   // 알림톡 카카오 최종 결과(수신 완료/실패)를 솔라피에서 확인해 발송 내역에 반영한다 (10분에 한 번)
   waitUntil(autoRefreshMessageResults());
+  // 없앤 "협의중" 상태가 남아 있으면 신규요청으로 옮긴다 (인스턴스당 한 번)
+  waitUntil(migrateHoldStatus());
 
-  const [totalCount, month] = await Promise.all([prisma.reservation.count(), monthPaidConfirmed()]);
+  const [totalCount, month, badges] = await Promise.all([prisma.reservation.count(), monthPaidConfirmed(), sidebarBadges()]);
 
   return (
     <AdminShell
@@ -28,6 +32,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       totalCount={totalCount}
       confirmedCount={month.count}
       monthAmount={won(month.amount)}
+      failedMessages={badges.failedMessages}
+      adsOff={badges.adsOff}
     >
       {children}
     </AdminShell>

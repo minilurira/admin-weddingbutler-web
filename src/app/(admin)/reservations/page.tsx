@@ -103,7 +103,7 @@ export default async function ReservationsPage({
 }: {
   searchParams: { filter?: string; q?: string; id?: string; cancelled?: string };
 }) {
-  const filter = searchParams.filter && ["신규요청", "협의중", "확정", "취소"].includes(searchParams.filter) ? searchParams.filter : "전체";
+  const filter = searchParams.filter && ["신규요청", "확정", "취소"].includes(searchParams.filter) ? searchParams.filter : "전체";
   const q = (searchParams.q ?? "").trim();
 
   const all = await prisma.reservation.findMany({ orderBy: { requestedAt: "desc" } });
@@ -150,7 +150,7 @@ export default async function ReservationsPage({
           currentFilter={filter}
           counts={{
             전체: all.length,
-            ...Object.fromEntries(["신규요청", "협의중", "확정", "취소"].map((st) => [st, all.filter((r) => r.status === st).length])),
+            ...Object.fromEntries(["신규요청", "확정", "취소"].map((st) => [st, all.filter((r) => r.status === st).length])),
           }}
         />
 

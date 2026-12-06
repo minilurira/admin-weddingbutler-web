@@ -107,6 +107,8 @@ export interface Ga4Summary {
   cities: NamedCount[]; // 시·군 상위 10
   organic: { naver: number; google: number; naverPrev: number; googlePrev: number };
   funnel: FunnelCount[];
+  /** 홈페이지 카카오톡 채널 채팅 버튼 클릭(kakao_chat_click) — 문의는 카카오 채널로만 받는다 */
+  kakaoClicks: { current: number; previous: number };
 }
 
 const num = (v: string | undefined) => Number(v ?? 0) || 0;
@@ -159,6 +161,12 @@ export async function ga4Summary(current: DateRange, previous: DateRange): Promi
         dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: [...FUNNEL_STEPS, ...FUNNEL_SIDE].map((x) => x.event) } } },
         limit: 200,
       },
+      // 4: 카카오 채널 문의 클릭(두 기간)
+      {
+        dateRanges: [current, previous],
+        metrics: [{ name: "eventCount" }],
+        dimensionFilter: { filter: { fieldName: "eventName", stringFilter: { matchType: "EXACT", value: "kakao_chat_click" } } },
+      },
     ]),
   ]);
 
@@ -207,6 +215,11 @@ export async function ga4Summary(current: DateRange, previous: DateRange): Promi
       }
     }
   }
+  const kakaoClicks = { current: 0, previous: 0 };
+  for (const r of second[4]?.rows ?? []) {
+    if (r.dimensionValues?.[0]?.value === "date_range_1") kakaoClicks.previous += num(r.metricValues?.[0]?.value);
+    else kakaoClicks.current += num(r.metricValues?.[0]?.value);
+  }
   const sorted = (m: Map<string, number>) => Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 
   const data: Ga4Summary = {
@@ -224,6 +237,7 @@ export async function ga4Summary(current: DateRange, previous: DateRange): Promi
       device: r.dimensionValues?.[1]?.value ?? "",
       count: num(r.metricValues?.[0]?.value),
     })),
+    kakaoClicks,
   };
   cache.set(key, { at: Date.now(), data });
   return data;

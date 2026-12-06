@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { adStatuses, diffAds, snapshotOf, changeMessage, type AdSnapshot } from "@/lib/adStatus";
 import { sendErrorRoomMessage } from "@/lib/errorLog";
+import { readAdHistory, writeAdHistory, type AdHistoryItem } from "@/lib/adHistory";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,12 +28,15 @@ export async function GET(req: NextRequest) {
   }
 
   const changes = diffAds(prev, list);
+  // 광고 메뉴의 "최근 꺼짐·켜짐 기록"용. 바뀐 게 있을 때만 읽고 쓴다 (최근 30건)
+  const history: AdHistoryItem[] = changes.length ? await readAdHistory() : [];
   const next = snapshotOf(prev, list);
   const sent: string[] = [];
   for (const ch of changes) {
     const m = changeMessage(ch);
-    const ok = await sendErrorRoomMessage({ ...m, link: { label: "광고 상태 보기", url: "https://admin.weddingbutler.co.kr/analytics" } });
+    const ok = await sendErrorRoomMessage({ ...m, link: { label: "광고 상태 보기", url: "https://admin.weddingbutler.co.kr/ads" } });
     sent.push(`${m.tag} · ${m.where}${ok ? "" : " (보내기 실패)"}`);
+    history.unshift({ at: new Date().toISOString(), tag: m.tag, where: m.where, body: m.body.slice(0, 300) });
     // 못 보냈으면 그 매체는 직전 상태로 두어 다음 확인 때 다시 보낸다
     if (!ok) {
       if (prev?.[ch.channel.key]) next[ch.channel.key] = prev[ch.channel.key];
@@ -49,6 +53,8 @@ export async function GET(req: NextRequest) {
       )
       .catch((e) => console.error("[ad-status] 상태 저장 실패", e));
   }
+
+  if (history.length) await writeAdHistory(history);
 
   return NextResponse.json({
     checkedAt: new Date().toISOString(),

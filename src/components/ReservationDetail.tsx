@@ -15,7 +15,7 @@ import { formatWishDateLabel, toNum } from "@/lib/format";
 import { refundQuote } from "@/lib/refundPolicy";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useToast } from "./ToastContext";
-import { confirmReservation, holdReservation, addNote, resendAlimtalk, saveConfirmFields, cancelReservation, reopenReservation, sendPaymentLink, cancelPaymentLink } from "@/lib/actions";
+import { confirmReservation, addNote, resendAlimtalk, saveConfirmFields, cancelReservation, reopenReservation, sendPaymentLink, cancelPaymentLink } from "@/lib/actions";
 
 export interface DetailNote {
   id: string;
@@ -251,15 +251,8 @@ export default function ReservationDetail({
     });
   }
 
-  function onHoldClick() {
-    startTransition(async () => {
-      const res = await holdReservation(reservation.id);
-      showToast(res.message);
-    });
-  }
-
   function onReopenClick() {
-    if (!window.confirm("재협의로 바꾸면 협의중 상태가 되고 캘린더에서 빠집니다. 내용을 고친 뒤 다시 확정해 주세요.")) return;
+    if (!window.confirm("재협의로 바꾸면 신규요청 상태로 돌아가고 캘린더에서 빠집니다. 내용을 고친 뒤 다시 확정해 주세요.")) return;
     startTransition(async () => {
       const res = await reopenReservation(reservation.id);
       showToast(res.message);
@@ -443,9 +436,6 @@ export default function ReservationDetail({
               </div>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {reservation.status === "신규요청" && (
-                <button disabled={isPending} onClick={onHoldClick} style={{ ...outlineBtn, borderColor: "#E5DDE1", color: "#6E646A" }}>협의 중으로</button>
-              )}
               <button disabled={isPending} onClick={onConfirmClick} style={{ ...primaryBtn, opacity: isPending ? 0.7 : 1 }}>확정하기</button>
             </div>
           </section>

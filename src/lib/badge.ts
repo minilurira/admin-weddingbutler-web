@@ -16,5 +16,6 @@ export const CARD: Record<string, { bg: string; accent: string; ring: string; di
   취소: { bg: "#F4F3F3", accent: "#D4CFD1", ring: "transparent", dim: true },
 };
 
-export const STATUS_LIST = ["신규요청", "협의중", "확정", "취소"] as const;
+// 협의중은 2026-12-06에 없앴다(예전 값은 신규요청으로 옮김). 배지 색은 남아 있는 행을 위해 둔다.
+export const STATUS_LIST = ["신규요청", "확정", "취소"] as const;
 export type Status = (typeof STATUS_LIST)[number];
