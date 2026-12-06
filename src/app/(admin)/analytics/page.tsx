@@ -106,13 +106,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
           </>
         )}
         <StatTile label="예약 신청" value={`${n(biz.requested)}건`} current={biz.requested} prev={biz.requestedPrev} />
-        <StatTile
-          label="문의 접수"
-          value={biz.inquiries === null ? "-" : `${n(biz.inquiries)}건`}
-          current={biz.inquiries ?? undefined}
-          prev={biz.inquiriesPrev}
-          hint={biz.inquiries === null ? "문의 DB 미연결" : undefined}
-        />
+        {g && (
+          <StatTile label="카카오 문의 클릭" value={`${n(g.kakaoClicks?.current ?? 0)}회`} current={g.kakaoClicks?.current ?? 0} prev={g.kakaoClicks?.previous ?? 0} hint="홈페이지 카카오톡 채널 버튼" />
+        )}
         <StatTile
           label="방문 대비 예약 전환율"
           value={conversion === null ? "-" : `${conversion.toFixed(1)}%`}
@@ -161,14 +157,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
         )}
 
 
-        <Card title="예약·문의·결제" sub={`${period.label} 신청 기준`}>
+        <Card title="예약·결제·문의" sub={`${period.label} 신청 기준`}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(140px, 100%), 1fr))", gap: 12 }}>
             <StatTile label="예약 신청" value={`${n(biz.requested)}건`} />
             <StatTile label="그중 확정" value={`${n(biz.confirmed)}건`} />
             <StatTile label="그중 취소" value={`${n(biz.cancelled)}건`} />
             <StatTile label="확정 금액" value={won(biz.paidAmount)} />
-            <StatTile label="문의 접수" value={biz.inquiries === null ? "-" : `${n(biz.inquiries)}건`} />
-            <StatTile label="그중 미처리" value={biz.inquiriesOpen === null ? "-" : `${n(biz.inquiriesOpen)}건`} />
+            {g && <StatTile label="카카오 문의 클릭" value={`${n(g.kakaoClicks?.current ?? 0)}회`} />}
           </div>
         </Card>
 

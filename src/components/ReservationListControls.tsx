@@ -6,12 +6,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DEFAULT_PLAN, PAYMENT_TYPES, PLANS, SIDES, SPECIAL_PLAN, eventDiscount, paymentLinkDefaultAmount, won, type PaymentType } from "@/lib/pricing";
 import { bookedTimes, createReservation } from "@/lib/actions";
-import { listOpenInquiries, type OpenInquiry } from "@/lib/inquiryActions";
-import { formatPhone, formatStamp, parseLooseDate, TIME_SLOTS, toNum } from "@/lib/format";
+import { TIME_SLOTS, toNum } from "@/lib/format";
 import { useToast } from "./ToastContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 
-const FILTERS = ["전체", "신규요청", "협의중", "확정", "취소"];
+const FILTERS = ["전체", "신규요청", "확정", "취소"];
 
 const EMPTY_FORM = {
   customer: "", couple: "", side: "", phone: "", date: "", time: "", venueLabel: "", guestsLabel: "", memo: "", requestedPlan: DEFAULT_PLAN, paymentType: "",
@@ -32,44 +31,15 @@ export default function ReservationListControls({ currentFilter, counts }: { cur
     customer: string; couple: string; side: string; phone: string; date: string; time: string; venueLabel: string; guestsLabel: string; memo: string; requestedPlan: string; paymentType: string;
   }>(EMPTY_FORM);
   const [booked, setBooked] = useState<string[]>([]);
-  const [inquiryId, setInquiryId] = useState<string | null>(null);
-  const [inquiries, setInquiries] = useState<OpenInquiry[] | null>(null);
-  const [inquiryLoading, setInquiryLoading] = useState(false);
-  const [showAllInquiries, setShowAllInquiries] = useState(false);
-  const [pickedHandled, setPickedHandled] = useState(false);
-  const visibleInquiries = inquiries ? inquiries.filter((q) => showAllInquiries || !q.handled) : null;
 
   async function onDateChange(date: string) {
     setForm((f) => ({ ...f, date }));
     setBooked(date ? await bookedTimes(date) : []);
   }
 
-  async function openInquiries() {
-    if (inquiries) { setInquiries(null); return; }
-    setInquiryLoading(true);
-    const res = await listOpenInquiries();
-    setInquiryLoading(false);
-    if (!res.ok) { showToast(res.message); return; }
-    if (res.items.length === 0) { showToast("문의가 없습니다."); return; }
-    setShowAllInquiries(!res.items.some((q) => !q.handled));
-    setInquiries(res.items);
-  }
-
-  function pickInquiry(q: OpenInquiry) {
-    const date = parseLooseDate(q.ceremonyDate);
-    setForm((f) => ({ ...f, customer: q.name, couple: q.name, phone: formatPhone(q.phone), date: date || f.date, time: date ? "" : f.time }));
-    if (date) void onDateChange(date);
-    setInquiryId(q.id);
-    setPickedHandled(q.handled);
-    setInquiries(null);
-    showToast(date || !q.ceremonyDate ? `${q.name} 님 문의를 가져왔습니다.` : `${q.name} 님 문의를 가져왔습니다. 예식일(${q.ceremonyDate})은 직접 골라 주세요.`);
-  }
-
   function resetForm() {
     setForm(EMPTY_FORM);
     setBooked([]);
-    setInquiryId(null);
-    setInquiries(null);
     setSendLink(false);
     setLinkAmount("");
     setLinkDays("3");
@@ -97,7 +67,6 @@ export default function ReservationListControls({ currentFilter, counts }: { cur
     setSaving(true);
     const res = await createReservation({
       ...form,
-      inquiryId: inquiryId ?? undefined,
       paymentLink: sendLink ? { amount, days: toNum(linkDays) || 3 } : undefined,
     });
     setSaving(false);
@@ -151,9 +120,6 @@ export default function ReservationListControls({ currentFilter, counts }: { cur
           <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 440, maxHeight: "90vh", overflowY: "auto", background: "#FFFFFF", borderRadius: 18, padding: 24 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "0 0 18px" }}>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{mode === "special" ? "스페셜 링크 만들기" : "새 예약 등록"}</h2>
-              {mode === "normal" && <button type="button" disabled={inquiryLoading} onClick={openInquiries} style={{ height: 36, padding: "0 12px", border: "1px solid #D9A3BC", borderRadius: 10, background: "#FFFFFF", color: "#8A3F61", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                {inquiryLoading ? "불러오는 중…" : inquiries ? "닫기" : "문의에서 가져오기"}
-              </button>}
             </div>
             <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 12, background: "#F4F1F3", marginBottom: 16 }}>
               {([["normal", "일반 예약"], ["special", "스페셜"]] as const).map(([k, t]) => (
@@ -161,30 +127,6 @@ export default function ReservationListControls({ currentFilter, counts }: { cur
               ))}
             </div>
             {mode === "special" ? <SpecialLinkPanel /> : (<>
-            {visibleInquiries && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 300, overflowY: "auto", marginBottom: 16, padding: 8, borderRadius: 12, background: "#F8F6F7" }}>
-                <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 10, background: "#EEE9EC" }}>
-                  {([false, true] as const).map((all) => (
-                    <button key={String(all)} type="button" onClick={() => setShowAllInquiries(all)} style={{ flex: 1, height: 30, border: 0, borderRadius: 8, background: showAllInquiries === all ? "#FFFFFF" : "transparent", color: showAllInquiries === all ? "#8A3F61" : "#7A6F75", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                      {all ? `전체 ${inquiries?.length ?? 0}` : `미처리 ${inquiries?.filter((q) => !q.handled).length ?? 0}`}
-                    </button>
-                  ))}
-                </div>
-                {visibleInquiries.length === 0 && <div style={{ padding: "10px 4px", fontSize: 12.5, color: "#8C8188" }}>미처리 문의가 없습니다.</div>}
-                {visibleInquiries.map((q) => (
-                  <button key={q.id} type="button" onClick={() => pickInquiry(q)} style={{ textAlign: "left", border: 0, borderRadius: 10, background: "#FFFFFF", padding: "10px 12px", cursor: "pointer", display: "flex", flexDirection: "column", gap: 3 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 700, color: "#1E1A1C" }}>
-                      {q.name} <span style={{ fontWeight: 500, color: "#6E646A" }}>· {formatPhone(q.phone)}</span>
-                      {q.handled && <span style={{ marginLeft: 6, padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, background: "#F1EEEF", color: "#8C8188" }}>처리완료</span>}
-                    </span>
-                    <span style={{ fontSize: 12, color: "#8C8188" }}>{q.topic} · 예식일 {q.ceremonyDate || "-"} · 접수 {formatStamp(new Date(q.createdAt))}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {inquiryId && !inquiries && (
-              <div style={{ marginBottom: 14, fontSize: 12, color: "#8A3F61" }}>{pickedHandled ? "처리완료된 문의에서 가져온 예약이에요. 등록하면 문의 메모에 예약번호가 남습니다." : "문의에서 가져온 예약이에요. 등록하면 그 문의는 처리완료로 바뀝니다."}</div>
-            )}
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <label style={{ fontSize: 12.5, fontWeight: 600, color: "#6E646A", display: "flex", flexDirection: "column", gap: 6 }}>
                 예약자(신부/신랑) <input style={inputStyle} value={form.couple} onChange={(e) => setForm((f) => ({ ...f, couple: e.target.value }))} placeholder="박준호 · 이서연" />

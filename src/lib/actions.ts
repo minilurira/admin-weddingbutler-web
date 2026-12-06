@@ -6,7 +6,6 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calcConfirm, envelopeModeName, eventDiscount, isEnvelopeMode, isPaymentType, isSide, onsiteAmount, paymentTypeName, planBaseOf, won } from "@/lib/pricing";
 import { formatWishDateLabel, isWeddingPast } from "@/lib/format";
-import { getInquiry, updateInquiries } from "@/lib/inquiries";
 import { sendConfirmAlimtalk, sendReminderAlimtalk } from "@/lib/alimtalk";
 import { sendSetupNotice } from "@/lib/guestbookSend";
 import { sendNewReservationKakaoWorkNotice } from "@/lib/kakaowork";
@@ -168,21 +167,13 @@ export async function syncGoogleCalendarNow() {
   return { ok: false, message: `${r.created}건 등록·갱신, ${r.failed}건 실패 — ${r.firstError}` };
 }
 
-/** 확정된 예약을 협의중으로 되돌려 확정 내용을 다시 고칠 수 있게 한다 */
+/** 확정된 예약을 신규요청으로 되돌려 확정 내용을 다시 고칠 수 있게 한다 (협의중 상태는 2026-12-06에 없앴다) */
 export async function reopenReservation(id: string) {
   await requireSession();
   await assertNotPast(id);
-  const { count } = await prisma.reservation.updateMany({ where: { id, status: "확정" }, data: { status: "협의중" } });
+  const { count } = await prisma.reservation.updateMany({ where: { id, status: "확정" }, data: { status: "신규요청" } });
   revalidateAll();
-  return { message: count ? "재협의 상태로 바꿨습니다. 내용을 고친 뒤 다시 확정해 주세요." : "확정된 예약이 아닙니다." };
-}
-
-export async function holdReservation(id: string) {
-  await requireSession();
-  await assertNotPast(id);
-  const updated = await prisma.reservation.update({ where: { id }, data: { status: "협의중" } });
-  revalidateAll();
-  return { message: "협의 중 상태로 변경했습니다.", id: updated.id };
+  return { message: count ? "신규요청으로 되돌렸습니다. 내용을 고친 뒤 다시 확정해 주세요." : "확정된 예약이 아닙니다." };
 }
 
 export type CancelResult =
@@ -228,11 +219,8 @@ export async function addNote(id: string, text: string) {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, message: "협의 내용을 입력해 주세요." };
 
-  const existing = await prisma.reservation.findUniqueOrThrow({ where: { id } });
+  await prisma.reservation.findUniqueOrThrow({ where: { id } });
   await prisma.note.create({ data: { reservationId: id, text: trimmed } });
-  if (existing.status === "신규요청") {
-    await prisma.reservation.update({ where: { id }, data: { status: "협의중" } });
-  }
   revalidateAll();
   return { ok: true, message: "고객 요청 기록이 추가되었습니다." };
 }
@@ -250,8 +238,6 @@ export interface NewReservationInput {
   memo: string;
   requestedPlan: string;
   paymentType?: string;
-  /** 문의에서 가져온 예약이면 그 문의 id — 등록 후 처리완료로 표시한다 */
-  inquiryId?: string;
   /** 있으면 등록 직후 고객에게 결제 링크를 보낸다 */
   paymentLink?: { amount: number; days: number };
 }
@@ -297,25 +283,11 @@ export async function createReservation(input: NewReservationInput) {
       paymentType: isPaymentType(input.paymentType) ? input.paymentType : "",
     },
   });
-  if (input.inquiryId) await markInquiryBooked(input.inquiryId, id);
   const link = input.paymentLink
     ? await sendPaymentLinkFor(created, { ...input.paymentLink, paymentType: input.paymentType ?? "" })
     : null;
   revalidateAll();
   return { id, linkMessage: link?.message ?? null };
-}
-
-// 문의에서 가져와 만든 예약: 그 문의를 처리완료로 바꾸고 메모에 예약번호를 남긴다. 실패해도 예약은 유지한다.
-async function markInquiryBooked(inquiryId: string, reservationId: string) {
-  try {
-    const inquiry = await getInquiry(inquiryId);
-    if (!inquiry) return;
-    const memo = [inquiry.admin_memo?.trim(), `예약 ${reservationId} 등록`].filter(Boolean).join("\n");
-    await updateInquiries([inquiry.id], { admin_memo: memo, ...(inquiry.handled_at ? {} : { handled_at: new Date().toISOString() }) });
-    revalidatePath("/inquiries");
-  } catch (err) {
-    logError(`[createReservation] failed to mark inquiry ${inquiryId} for ${reservationId}`, err);
-  }
 }
 
 /** 새 예약 등록 화면: 그 날 이미 잡힌 예식 시각 (취소 제외) */

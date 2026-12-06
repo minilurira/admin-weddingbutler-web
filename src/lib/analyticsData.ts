@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { reservationTotal } from "@/lib/view";
-import { inquiriesConfigured, listInquiries } from "@/lib/inquiries";
 
 // 유입·검색 대시보드의 기간 계산과 어드민 DB(예약)·홈페이지 Supabase(문의) 지표.
 // 날짜는 모두 한국 시간 기준 YYYY-MM-DD 문자열로 다룬다. 서버는 UTC로 돈다.
@@ -86,10 +85,6 @@ export interface BusinessStats {
   cancelled: number;
   paidAmount: number;
   dailyRequested: Record<string, number>;
-  inquiries: number | null; // null = Supabase 미설정 또는 오류
-  inquiriesPrev: number | null;
-  inquiriesOpen: number | null;
-  dailyInquiries: Record<string, number>;
 }
 
 export async function businessStats(p: Period): Promise<BusinessStats> {
@@ -106,30 +101,6 @@ export async function businessStats(p: Period): Promise<BusinessStats> {
   }
   const confirmed = cur.filter((r) => r.status === "확정");
 
-  let inquiries: number | null = null;
-  let inquiriesPrev: number | null = null;
-  let inquiriesOpen: number | null = null;
-  const dailyInquiries: Record<string, number> = {};
-  if (inquiriesConfigured()) {
-    try {
-      const all = await listInquiries();
-      const inRange = all.filter((q) => {
-        const t = new Date(q.created_at);
-        return t >= from && t < to;
-      });
-      const curQ = inRange.filter((q) => new Date(q.created_at) >= curFrom);
-      inquiries = curQ.length;
-      inquiriesPrev = inRange.length - curQ.length;
-      inquiriesOpen = curQ.filter((q) => !q.handled_at).length;
-      for (const q of curQ) {
-        const d = kstToday(new Date(q.created_at));
-        dailyInquiries[d] = (dailyInquiries[d] ?? 0) + 1;
-      }
-    } catch (e) {
-      console.error("[analytics] 문의 집계 실패", e);
-    }
-  }
-
   return {
     requested: cur.length,
     requestedPrev: reservations.length - cur.length,
@@ -137,9 +108,5 @@ export async function businessStats(p: Period): Promise<BusinessStats> {
     cancelled: cur.filter((r) => r.status === "취소").length,
     paidAmount: confirmed.reduce((sum, r) => sum + reservationTotal(r), 0),
     dailyRequested,
-    inquiries,
-    inquiriesPrev,
-    inquiriesOpen,
-    dailyInquiries,
   };
 }

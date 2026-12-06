@@ -4,7 +4,7 @@ import { adPerformances, paidReservationCount, type AdPerfResult } from "@/lib/a
 import { AD_PERIODS, adRange, toAdPeriod, change, cpc, ctr, prevMonthKey, sumAds, type AdPeriodKey, type AdPerf, type AdRange } from "@/lib/adPerformanceStats";
 import { adStatuses, adStatusCheckedAt, type AdChannelKey, type AdChannelStatus, type AdState } from "@/lib/adStatus";
 
-// 대시보드 "광고 상태" 카드. 매체마다 켜짐/꺼짐/미연결과 캠페인별 상태를 보여 준다.
+// 광고 메뉴(/ads)의 "광고 상태" 카드. 매체마다 켜짐/꺼짐/미연결과 캠페인별 상태를 보여 준다.
 
 const BADGE: Record<AdState, { text: string; color: string; bg: string }> = {
   on: { text: "켜짐", color: "#2F7A55", bg: "#E6F3EC" },
@@ -38,7 +38,7 @@ function Metrics({ p }: { p: AdPerf }) {
   );
 }
 
-interface PerfProps { period: AdPeriodKey; today: string; range: AdRange; perf: Partial<Record<AdChannelKey, AdPerfResult>>; reservations: number | null }
+interface PerfProps { period: AdPeriodKey; today: string; range: AdRange; perf: Partial<Record<AdChannelKey, AdPerfResult>>; reservations: number | null; basePath: string }
 
 function Totals({ list, perf, reservations }: { list: AdChannelStatus[] } & PerfProps) {
   const ok = list.flatMap((c) => { const p = perf[c.key]; return p && "current" in p ? [p] : []; });
@@ -81,7 +81,7 @@ export function AdStatusCard({ list, checkedAt, ...p }: { list: AdChannelStatus[
         {[...AD_PERIODS, { key: prevMonthKey(p.today), label: "지난 달" }].map((x) => (
           <Link
             key={x.key}
-            href={`/dashboard?ad=${x.key}`}
+            href={`${p.basePath}?ad=${x.key}`}
             scroll={false}
             aria-current={x.key === p.period ? "page" : undefined}
             style={{ fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: "6px 14px", background: x.key === p.period ? "#7E3855" : "#F1EEF0", color: x.key === p.period ? "#fff" : "#6E646A" }}
@@ -90,7 +90,7 @@ export function AdStatusCard({ list, checkedAt, ...p }: { list: AdChannelStatus[
           </Link>
         ))}
         {/* 원하는 달 고르기: 주소(?ad=YYYY-MM)로 이동하는 기본 폼이라 스크립트가 필요 없다 */}
-        <form method="get" action="/dashboard" style={{ display: "flex", gap: 4, alignItems: "center" }}>
+        <form method="get" action={p.basePath} style={{ display: "flex", gap: 4, alignItems: "center" }}>
           <input type="month" name="ad" min="2026-01" max={p.today.slice(0, 7)} defaultValue={/^\d{4}-\d{2}$/.test(p.period) ? p.period : p.today.slice(0, 7)} required aria-label="월 선택" style={{ fontSize: 12.5, border: "1px solid #E3DCE0", borderRadius: 8, padding: "4px 6px", color: "#6E646A" }} />
           <button type="submit" style={{ fontSize: 12.5, fontWeight: 700, border: 0, borderRadius: 999, padding: "6px 12px", background: "#F1EEF0", color: "#6E646A", cursor: "pointer" }}>보기</button>
         </form>
@@ -143,14 +143,14 @@ export function AdStatusCard({ list, checkedAt, ...p }: { list: AdChannelStatus[
   );
 }
 
-/** 매체 API를 그 자리에서 조회해 카드를 그린다. 대시보드에서 <Suspense>로 감싸 나머지 화면을 먼저 보여 준다. */
-export async function AdStatusSection({ ad }: { ad?: string }) {
+/** 매체 API를 그 자리에서 조회해 카드를 그린다. 광고 화면에서 <Suspense>로 감싸 나머지 화면을 먼저 보여 준다. */
+export async function AdStatusSection({ ad, basePath = "/ads" }: { ad?: string; basePath?: string }) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
   const period = toAdPeriod(ad, today);
   const range = adRange(period, today);
   const list = await adStatuses(true); // 상태는 새로고침할 때마다 매체에서 바로 조회
   const [perf, reservations] = await Promise.all([adPerformances(list, range), paidReservationCount(range.start, range.end).catch(() => null)]);
-  return <AdStatusCard list={list} checkedAt={adStatusCheckedAt()} period={period} today={today} range={range} perf={perf} reservations={reservations} />;
+  return <AdStatusCard list={list} checkedAt={adStatusCheckedAt()} period={period} today={today} range={range} perf={perf} reservations={reservations} basePath={basePath} />;
 }
 
 /** 조회하는 동안 보이는 자리 표시 */

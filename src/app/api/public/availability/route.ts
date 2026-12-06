@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // 홈페이지 예약 화면이 같은 날 이미 잡힌 예식 시각을 알아내는 용도.
 // 홈페이지 서버가 RESERVATION_API_KEY로만 호출하고, 시각 목록만 돌려준다(개인정보 없음).
-// 취소를 뺀 모든 예약(신규요청·협의중·확정)의 확정 날짜·시간을 기준으로 한다.
+// 취소를 뺀 모든 예약(신규요청·확정)의 확정 날짜·시간을 기준으로 한다.
 export async function GET(req: NextRequest) {
   const apiKey = process.env.RESERVATION_API_KEY;
   if (!apiKey) {

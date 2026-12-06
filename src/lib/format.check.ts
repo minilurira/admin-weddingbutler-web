@@ -8,5 +8,5 @@ const sorted = sortByUpcoming(
   [r("talk", "2026-11-28", "협의중"), r("past-old", "2026-10-01"), r("far", "2026-12-20"), r("new-late", "2027-03-01", "신규요청"), r("cancel", "2026-11-28", "취소"), r("new-soon", "2026-11-29", "신규요청"), r("near-pm", "2026-11-28", "확정", "15:00"), r("near-am", "2026-11-28", "확정", "9:00"), r("past-new", "2026-11-20")],
   new Date("2026-11-27T00:00:00Z"),
 );
-assert.deepEqual(sorted.map((x) => x.id), ["new-late", "new-soon", "talk", "near-am", "near-pm", "far", "past-new", "past-old", "cancel"]);
+assert.deepEqual(sorted.map((x) => x.id), ["talk", "new-late", "new-soon", "near-am", "near-pm", "far", "past-new", "past-old", "cancel"]);
 console.log("ok");
