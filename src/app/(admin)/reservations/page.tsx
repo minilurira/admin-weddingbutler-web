@@ -1,4 +1,5 @@
 import { adminPreviewUrl } from "@/lib/records";
+import { ensureGuestbookTables, parsePhotos } from "@/lib/guestbook";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { toRow } from "@/lib/view";
@@ -11,8 +12,9 @@ import ReservationDetail, { type DetailReservation } from "@/components/Reservat
 
 export const dynamic = "force-dynamic";
 
-function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>, cashReceipts: DetailReservation["cashReceipts"], source: string): DetailReservation {
+function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>, cashReceipts: DetailReservation["cashReceipts"], source: string, guestbook: DetailReservation["guestbook"]): DetailReservation {
   return {
+    guestbook,
     id: r.id,
     customer: r.customer,
     couple: r.couple,
@@ -71,6 +73,18 @@ function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>
 
 function recordStatusOf(status: string | undefined): DetailReservation["recordStatus"] {
   return status === "draft" || status === "live" || status === "published" || status === "revoked" ? status : "none";
+}
+
+/** 예약 상세의 QR 방명록 카드 요약. 표를 아직 못 만들었으면(DB 오류) null — 카드는 그래도 보인다 */
+async function guestbookSummary(reservationId: string): Promise<DetailReservation["guestbook"]> {
+  try {
+    await ensureGuestbookTables();
+    const g = await prisma.guestbook.findUnique({ where: { reservationId }, include: { _count: { select: { entries: true } } } });
+    if (!g) return null;
+    return { count: g._count.entries, photos: parsePhotos(g.photos).length, setupNoticed: Boolean(g.setupNoticeAt), thanksSent: Boolean(g.thanksSentAt) };
+  } catch {
+    return null;
+  }
 }
 
 async function loadReservation(id: string) {
@@ -220,7 +234,7 @@ export default async function ReservationsPage({
       {selected && (
         <ReservationDetail
           key={selected.id}
-          reservation={buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id))}
+          reservation={buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id), await guestbookSummary(selected.id))}
           backHref={`/reservations?${listParams.toString()}`}
           className={explicitlyOpened ? undefined : "wb-detail-pane-closed"}
         />

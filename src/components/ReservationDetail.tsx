@@ -71,6 +71,8 @@ export interface DetailReservation {
   recordStatus: "none" | "draft" | "live" | "published" | "revoked";
   /** 관리자 전용 서명이 붙은 고객 화면 주소 (기록이 없으면 null) */
   recordPreviewUrl: string | null;
+  /** QR 방명록 요약 (아직 만들지 않았으면 null) */
+  guestbook: { count: number; photos: number; setupNoticed: boolean; thanksSent: boolean } | null;
   paymentLinks: DetailPaymentLink[];
   cashReceipts: CashReceiptRow[];
   notes: DetailNote[];
@@ -656,6 +658,31 @@ export default function ReservationDetail({
             )}
             <Link href={`/reservations/${reservation.id}/record`} target="_blank" rel="noopener" style={{ ...outlineBtn, display: "inline-flex", alignItems: "center" }}>
               {reservation.recordStatus === "none" ? "기록 만들기" : "기록 관리"}
+            </Link>
+          </section>
+        )}
+
+        {/* 5. QR 방명록 · 감사 인사 (확정된 예약만) */}
+        {isConfirmed && (
+          <section style={{ ...card, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 40, height: 40, flex: "0 0 40px", borderRadius: 12, background: "#F6F3F5", display: "flex", alignItems: "center", justifyContent: "center", color: "#8A3F61" }}>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="3" y="3" width="5.5" height="5.5" rx="1" stroke="currentColor" strokeWidth="1.6" />
+                <rect x="11.5" y="3" width="5.5" height="5.5" rx="1" stroke="currentColor" strokeWidth="1.6" />
+                <rect x="3" y="11.5" width="5.5" height="5.5" rx="1" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M11.5 11.5h2.5v2.5M17 11.5v5.5h-5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </div>
+            <div style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13, lineHeight: 1.55 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: "#413A3E" }}>QR 방명록 · 감사 인사</div>
+              <span style={{ color: "#8C8188" }}>
+                {reservation.guestbook
+                  ? `방명록 ${reservation.guestbook.count}명 · 사진 ${reservation.guestbook.photos}장 · ${reservation.guestbook.thanksSent ? "감사 알림톡 보냄" : reservation.guestbook.setupNoticed ? "신랑신부 안내 보냄" : "신랑신부 안내 전"}`
+                  : "QR·태블릿 화면, 신랑신부 사진·문구, 예식 후 감사 알림톡을 관리해요."}
+              </span>
+            </div>
+            <Link href={`/reservations/${reservation.id}/guestbook`} target="_blank" rel="noopener" style={{ ...outlineBtn, display: "inline-flex", alignItems: "center" }}>
+              방명록 관리
             </Link>
           </section>
         )}
