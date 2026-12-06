@@ -65,6 +65,15 @@ export function ownerPool(shifts: readonly { rid: string; grade: string; pay: nu
 }
 
 /**
+ * 정산에 넣을 참석 기록: 확정 예약(reservations에 있는 예약)에 걸린 기록만, month를 주면 그 예약의 예식일이 그 달인 것만.
+ * 취소된 예약의 배정 기록이나 예식일을 옮기기 전 날짜로 남은 기록이 다른 달 정산에 섞이지 않게 한다.
+ */
+export function shiftsForSettlement<T extends { rid: string }>(shifts: readonly T[], reservations: readonly { id: string; date: string }[], month?: string): T[] {
+  const date = new Map(reservations.map((r) => [r.id, r.date]));
+  return shifts.filter((s) => date.has(s.rid) && (!month || date.get(s.rid)!.startsWith(month)));
+}
+
+/**
  * 회사 자체 수익 = 순수익에서 오너 몫까지 뺀 금액. 순수익에 이미 들어 있는 오너 기본 정산금(기록 금액)은
  * 오너 몫(예약당 300,000원)으로 바꿔 계산해 두 번 빼지 않는다. 한 분만 기록한 예약도 오너 몫 전액을 뺀다.
  */

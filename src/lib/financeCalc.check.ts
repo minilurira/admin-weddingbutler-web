@@ -87,3 +87,13 @@ const bi = { reservations: [{ date: "2026-12-20", couple: "A", card: 100000, cas
 assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2026-12-30"), 96480);
 assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2027-05-31"), 46480);
 console.log("financeCalc ok");
+
+// 정산 대상 기록: 확정 예약만, 예식일 달 기준
+import { shiftsForSettlement } from "./financeCalc";
+{
+  const res = [{ id: "a", date: "2026-12-05" }, { id: "b", date: "2027-03-07" }];
+  const sh = [{ rid: "a" }, { rid: "b" }, { rid: "cancelled" }];
+  assert.deepEqual(shiftsForSettlement(sh, res, "2026-12"), [{ rid: "a" }]);
+  assert.deepEqual(shiftsForSettlement(sh, res), [{ rid: "a" }, { rid: "b" }]);
+  console.log("shiftsForSettlement ok");
+}

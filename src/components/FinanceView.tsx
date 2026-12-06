@@ -12,7 +12,7 @@ import type { BankView } from "@/lib/bankSync";
 import { taxPlan } from "@/lib/settlementCalc";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, ownerPool, shiftTotal, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, ownerPool, shiftTotal, shiftsForSettlement, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -552,7 +552,8 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
           {(() => {
             // 오너 등급 참석의 기본 정산금 합계를 이강 49 : 최소연 51로 나눈다 (누가 참석했는지와 무관, 스페셜 차지는 제외)
             // 두 대표를 한 예약에 각각 배정해도 그 예약은 한 번만 센다
-            const { count: ownerMonth, pool: poolM } = ownerPool(ms), { count: ownerAll, pool: poolA } = ownerPool(shifts);
+            // 확정 예약만, 예식일이 속한 달 기준 (취소된 예약·예식일을 옮기기 전 날짜로 남은 기록은 빼거나 예식 달로 센다)
+            const { count: ownerMonth, pool: poolM } = ownerPool(shiftsForSettlement(shifts, reservations, month)), { count: ownerAll, pool: poolA } = ownerPool(shiftsForSettlement(shifts, reservations));
             const m = splitOwnerPay(poolM), t = splitOwnerPay(poolA);
             return (
               <div className="box"><h2>오너 몫 배분 <small className="sub">이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}</small></h2>
@@ -564,7 +565,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                     <tr><td><b>최소연</b> <small className="sub">{OWNER_SPLIT.최소연}%</small></td><td className="r num"><b>{won(m.최소연)}</b></td><td className="r num"><b>{won(t.최소연)}</b></td></tr>
                   </tbody>
                 </table></div>
-                <p className="note">오너 등급 참석이 있는 예약마다 기본 정산금(1인 {won(BUTLER_GRADES.owner.pay)} × {OWNER_HEADCOUNT}명 = 건당 {won(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)}) 을 더해 두 분이 {OWNER_SPLIT.이강}:{OWNER_SPLIT.최소연}로 나눈 금액입니다. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 실제로 누가 참석했는지와 관계없이 계산하고, 스페셜 차지(오너가 추가로 지급하는 돈)는 포함하지 않습니다. 위의 버틀러 리스트와 비용 합계는 기록한 그대로이며 이 배분으로 바뀌지 않습니다.</p>
+                <p className="note">오너 등급 참석이 있는 예약마다 기본 정산금(1인 {won(BUTLER_GRADES.owner.pay)} × {OWNER_HEADCOUNT}명 = 건당 {won(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)}) 을 더해 두 분이 {OWNER_SPLIT.이강}:{OWNER_SPLIT.최소연}로 나눈 금액입니다. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 실제로 누가 참석했는지와 관계없이 계산하고, 스페셜 차지(오너가 추가로 지급하는 돈)는 포함하지 않습니다. 위의 버틀러 리스트와 비용 합계는 기록한 그대로이며 이 배분으로 바뀌지 않습니다.</p>
               </div>
             );
           })()}
