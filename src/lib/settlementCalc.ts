@@ -1,6 +1,6 @@
 // 대표 두 분의 정산 계산 (대시보드 "내 정산"·손익관리 종소세 칸이 함께 쓴다). prisma를 가져오지 않는 순수 함수.
 import type { FinanceData } from "@/components/FinanceView";
-import { OWNER_SPLIT, cardFee, estimateIncomeTax, nextTaxMonth, ownerPool, projectedBalanceAt, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
+import { OWNER_SPLIT, cardFee, estimateIncomeTax, nextTaxMonth, ownerPool, projectedBalanceAt, shiftsForSettlement, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
 
 type Partner = keyof typeof OWNER_SPLIT;
 
@@ -42,7 +42,7 @@ export function taxPlan(data: FinanceData) {
 export function mySettlement(data: FinanceData, me: Partner) {
   const month = data.today.slice(0, 7);
   const myIds = new Set(data.butlers.filter((b) => b.name.replace(/\s/g, "") === me).map((b) => b.id));
-  const ms = data.shifts.filter((s) => s.date.startsWith(month));
+  const ms = shiftsForSettlement(data.shifts, data.reservations, month); // 확정 예약 중 이번 달 예식만
   const owner = ownerPool(ms);
   const ownerShare = splitOwnerPay(owner.pool)[me];
   // 스페셜 차지: 이번 달 내 참석 기록에 붙은 추가 금액
