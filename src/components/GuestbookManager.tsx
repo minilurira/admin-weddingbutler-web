@@ -11,7 +11,7 @@ import {
 
 export interface GuestbookManagerProps {
   reservation: { id: string; customer: string; couple: string; confirmed: boolean; dateLabel: string; venue: string };
-  urls: { guest: string; tablet: string; tabletLandscape: string; tabletPortrait: string; setup: string; thanksPreview: string };
+  urls: { guest: string; tablet: string; tabletLandscape: string; tabletPortrait: string; setup: string; setupPreview: string | null; thanksPreview: string };
   /** 하객 방명록 주소 QR (data URL) */
   qr: string;
   writeState: "open" | "before" | "closed";
@@ -174,14 +174,14 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
 
       {/* 2. 신랑신부 화면 */}
       <section style={card}>
-        <h2 style={h2}>신랑신부 사진·문구 화면</h2>
+        <h2 style={h2}>신랑신부 화면 (축의 기록 주소 · 방명록 메뉴)</h2>
         <p style={sub}>
-          예약이 확정되면 예약자에게 이 주소를 알림톡으로 한 번 보내요. 신랑신부가 사진·감사 문구·서명을 직접 올리고, 예식 후에는 하객 축하 메시지도 볼 수 있어요. 감사 인사를 보낸 뒤에는 고칠 수 없어요.
+          예약이 확정되면 예약자에게 축의 기록 주소를 알림톡으로 한 번 보내요. 예약자 번호로 문자 인증을 하면 예식 전에는 "방명록" 메뉴만 열려 사진·감사 문구를 올릴 수 있고, 예식이 시작되면 하객 축하 메시지와 엑셀도 볼 수 있어요. 스몰케어·스몰양가는 축의 기록 엑셀과 방명록 메뉴만 보여요. 감사 인사를 보낸 뒤에는 고칠 수 없어요.
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5, color: "#6E646A" }}>
           <span style={{ wordBreak: "break-all" }}>{p.urls.setup}</span>
           <button type="button" onClick={() => copy(p.urls.setup)} style={{ ...outlineBtn, height: 30, fontSize: 12 }}>복사</button>
-          <a href={p.urls.setup} target="_blank" rel="noopener noreferrer" style={{ ...outlineBtn, height: 30, fontSize: 12 }}>열기</a>
+          <a href={p.urls.setupPreview ?? p.urls.setup} target="_blank" rel="noopener noreferrer" style={{ ...outlineBtn, height: 30, fontSize: 12 }}>{p.urls.setupPreview ? "고객 화면으로 보기" : "열기"}</a>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 12 }}>
           <span style={{ fontSize: 13, color: p.setupNoticeLabel ? "#2F6B4F" : "#8C8188" }}>{p.setupNoticeLabel ? `안내 보냄 (${p.setupNoticeLabel})` : "아직 안내를 보내지 않았어요"}</span>

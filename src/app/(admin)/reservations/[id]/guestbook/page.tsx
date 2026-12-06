@@ -5,6 +5,7 @@ import {
   DEFAULT_THANKS_MESSAGE, coupleNames, getOrCreateGuestbook, guestUrl, parsePhotos, photoUrl, setupUrl, tabletImageUrl, tabletUrl, thanksUrl, writeState,
 } from "@/lib/guestbook";
 import { thanksTargets } from "@/lib/guestbookSend";
+import { adminPreviewUrl } from "@/lib/records";
 import { formatStamp, formatWishDateLabel } from "@/lib/format";
 import GuestbookManager, { type GuestbookManagerProps } from "@/components/GuestbookManager";
 
@@ -44,7 +45,9 @@ export default async function GuestbookPage({ params }: { params: { id: string }
       tablet: tabletUrl(g.code),
       tabletLandscape: tabletImageUrl(g.code, "landscape"),
       tabletPortrait: tabletImageUrl(g.code, "portrait"),
-      setup: setupUrl(g.setupToken),
+      setup: setupUrl(g.reservation.id),
+      // 문자 인증 없이 10분 동안 고객 화면(방명록 메뉴)을 여는 서명 링크
+      setupPreview: adminPreviewUrl(g.reservation.id),
       thanksPreview: thanksUrl(g.code),
     },
     qr,

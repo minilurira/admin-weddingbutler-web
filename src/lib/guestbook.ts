@@ -1,10 +1,10 @@
 import crypto from "crypto";
 import type { Guestbook, GuestbookEntry, Reservation } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { homepageUrl } from "@/lib/records";
+import { customerUrl, homepageUrl } from "@/lib/records";
 
 // QR 방명록 + 감사 인사 페이지 공용 로직 (서버 전용).
-// 하객 화면(/g/<code>), 태블릿 화면(/g/<code>/tablet), 신랑신부 화면(/p/<setupToken>),
+// 하객 화면(/g/<code>), 태블릿 화면(/g/<code>/tablet), 신랑신부 화면(축의 기록 주소의 "방명록" 메뉴),
 // 감사 인사 화면(/t/<entry token 또는 code>)은 홈페이지에 있고, /api/public/guestbook/* 로 읽고 쓴다.
 
 /** 동의 문구가 바뀌면 올린다 (하객이 동의한 문구 버전을 줄마다 남긴다) */
@@ -63,11 +63,21 @@ const DDL = [
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`,
   `CREATE INDEX IF NOT EXISTS "GuestbookEntry_guestbookId_createdAt_idx" ON "GuestbookEntry"("guestbookId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS "GuestbookAccess" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "guestbookId" TEXT NOT NULL REFERENCES "Guestbook"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "codeHash" TEXT NOT NULL,
+  "attempts" INTEGER NOT NULL DEFAULT 0,
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  "verifiedAt" TIMESTAMP(3),
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+  `CREATE INDEX IF NOT EXISTS "GuestbookAccess_guestbookId_createdAt_idx" ON "GuestbookAccess"("guestbookId", "createdAt")`,
 ];
 
 let ready: Promise<void> | null = null;
 
-/** Guestbook·GuestbookEntry 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook 과 같은 문장) */
+/** Guestbook·GuestbookEntry·GuestbookAccess 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access 와 같은 문장) */
 export function ensureGuestbookTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {
@@ -98,7 +108,8 @@ export const newEntryToken = () => crypto.randomBytes(9).toString("base64url");
 export const guestUrl = (code: string) => `${homepageUrl()}/g/${code}`;
 export const tabletUrl = (code: string) => `${homepageUrl()}/g/${code}/tablet`;
 export const tabletImageUrl = (code: string, orientation: "landscape" | "portrait") => `${homepageUrl()}/g/${code}/tablet/image?o=${orientation}`;
-export const setupUrl = (token: string) => `${homepageUrl()}/p/${token}`;
+/** 신랑신부가 사진·감사 문구를 올리는 곳 = 축의 기록 주소(예약번호)의 "방명록" 메뉴 */
+export const setupUrl = (reservationId: string) => customerUrl(reservationId);
 export const thanksUrl = (token: string) => `${homepageUrl()}/t/${token}`;
 
 // ---------- 이름·날짜 ----------
@@ -318,12 +329,6 @@ export async function findByCode(code: string) {
   if (!isGuestbookCode(code)) return null;
   await ensureGuestbookTables();
   return prisma.guestbook.findUnique({ where: { code }, include: { reservation: true } });
-}
-
-export async function findBySetupToken(token: string) {
-  if (!isSetupToken(token)) return null;
-  await ensureGuestbookTables();
-  return prisma.guestbook.findUnique({ where: { setupToken: token }, include: { reservation: true } });
 }
 
 // ---------- 화면용 데이터 ----------

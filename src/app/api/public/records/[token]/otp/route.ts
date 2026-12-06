@@ -5,6 +5,7 @@ import { requireRecordApiKey } from "@/lib/publicApi";
 import { loadOpenRecord } from "@/lib/publicRecord";
 import { OTP_MAX_SENDS_PER_HOUR, OTP_TTL_MS, hashOtp, maskPhone } from "@/lib/records";
 import { sendSms } from "@/lib/sms";
+import { sendPrepOtp } from "@/lib/guestbookRecord";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,8 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   if (denied) return denied;
 
   const found = await loadOpenRecord(params.token, "customer");
-  if ("error" in found) return found.error;
+  // 축의 기록이 열리기 전인 확정 예약: 방명록 메뉴(사진·감사 문구)를 열기 위한 인증
+  if (found.error) return found.preparing ? sendPrepOtp(found.preparing) : found.error;
   const { link } = found;
 
   const recentSends = await prisma.recordAccess.count({

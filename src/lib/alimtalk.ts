@@ -515,7 +515,7 @@ export async function sendSpecialLinkAlimtalk(phone: string, variables: Record<s
 }
 
 /** 예약 확정 후 신랑신부에게 보내는 "사진·감사 문구 올리기" 안내 (SOLAPI_TEMPLATE_THANKS_SETUP).
- * 변수: #{customer} #{weddingDate} #{venue} #{token}(버튼 주소 https://weddingbutler.co.kr/p/#{token}).
+ * 변수: #{customer} #{weddingDate} #{venue} #{recordCode}(버튼 주소 https://report.weddingbutler.co.kr/#{recordCode} — 축의 기록 주소, 예식 전엔 방명록 메뉴만 열림).
  * 템플릿 ID가 없으면 같은 내용을 문자(LMS)로 보낸다. 본문은 src/lib/guestbookText.ts */
 export async function sendThanksSetupAlimtalk(reservationId: string, phone: string, variables: Record<string, string>, fallbackText: string): Promise<{ sent: boolean; detail: string }> {
   const svc = client();

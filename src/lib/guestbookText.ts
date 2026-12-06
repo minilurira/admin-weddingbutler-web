@@ -9,7 +9,7 @@ export function setupNoticeVariables(g: GuestbookWithReservation) {
     "#{customer}": r.customer,
     "#{weddingDate}": weddingLabel(r.confirmDate, r.confirmTime) || r.confirmDate,
     "#{venue}": r.confirmVenue || "추후 안내",
-    "#{token}": g.setupToken,
+    "#{recordCode}": r.id,
   };
 }
 
@@ -23,9 +23,9 @@ export function setupNoticeText(g: GuestbookWithReservation) {
     `■ 예식: ${v["#{weddingDate}"]}`,
     `■ 장소: ${v["#{venue}"]}`,
     "",
-    "아래 주소에서 두 분의 사진과 감사 문구를 올려 주세요. 올려 주신 사진은 예식장 QR 화면과, 예식 후 하객분들께 보내는 감사 인사 페이지에 쓰여요.",
+    "아래 축의 기록 주소의 [방명록] 메뉴에서 두 분의 사진과 감사 문구를 올려 주세요. 예약하신 휴대폰 번호로 본인 확인 후 열려요. 올려 주신 사진은 예식장 QR 화면과, 예식 후 하객분들께 보내는 감사 인사 페이지에 쓰여요. 예식 당일부터는 같은 주소에서 축의 기록과 하객 방명록도 볼 수 있어요.",
     "",
-    setupUrl(g.setupToken),
+    setupUrl(g.reservation.id),
   ].join("\n");
 }
 
