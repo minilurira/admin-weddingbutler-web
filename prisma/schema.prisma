@@ -362,6 +362,7 @@ model Guestbook {
   thanksSentAt  DateTime?
   entries       GuestbookEntry[]
   accesses      GuestbookAccess[]
+  thanksOrders  GuestbookThanksOrder[]
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 }
@@ -376,6 +377,25 @@ model GuestbookAccess {
   attempts    Int       @default(0)
   expiresAt   DateTime
   verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([guestbookId, createdAt])
+}
+
+// 신랑신부가 축의 기록 방명록 메뉴에서 직접 결제하고 보내는 하객 감사 인사 주문 (포트원 V2, 홈페이지에서 결제 확인).
+// status: pending(결제 전) → paid(결제 확인, 보내는 중) → sent(보냄). entryIds = 결제한 하객 줄 id JSON 배열
+model GuestbookThanksOrder {
+  id          String    @id @default(cuid())
+  guestbookId String
+  guestbook   Guestbook @relation(fields: [guestbookId], references: [id], onDelete: Cascade)
+  paymentId   String    @unique
+  entryIds    String    @default("[]")
+  count       Int
+  amount      Int
+  status      String    @default("pending")
+  paidAt      DateTime?
+  sentAt      DateTime?
+  result      String    @default("")
   createdAt   DateTime  @default(now())
 
   @@index([guestbookId, createdAt])

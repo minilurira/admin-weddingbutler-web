@@ -101,6 +101,8 @@ async function blockedReason(log: { kind: string; reservationId: string; variabl
       return (await findOpenLink(log.reservationId, vars, log.content)) ? null : "결제가 끝났거나 기한이 지난 링크예요. 새 링크는 예약 상세에서 보내 주세요.";
     case "하객 감사 인사":
       return "하객 감사 인사는 같은 번호에 한 번만 보내요.";
+    case "하객 감사 테스트":
+      return "테스트 발송은 신랑신부가 방명록 메뉴에서 보내요.";
     case "예약 취소":
       return "취소 안내는 다시 보내지 않아요.";
     default:

@@ -522,7 +522,7 @@ export interface GuestThanksMessage {
 /** 하객 감사 인사 (SOLAPI_TEMPLATE_GUEST_THANKS) 여러 명에게 한 번에 보낸다. 100명씩 나눠 보낸다.
  * 변수: #{guest} #{couple} #{token}(버튼 주소 https://weddingbutler.co.kr/t/#{token}).
  * 템플릿 ID가 없으면 문자(LMS)로 보낸다. 줄마다 성공/실패를 돌려주고, 발송 내역에는 요약 한 줄만 남긴다. */
-export async function sendGuestThanksBatch(reservationId: string, messages: GuestThanksMessage[]): Promise<{ results: Record<string, { ok: boolean; detail: string }>; channel: string; configured: boolean }> {
+export async function sendGuestThanksBatch(reservationId: string, messages: GuestThanksMessage[], kind: "하객 감사 인사" | "하객 감사 테스트" = "하객 감사 인사"): Promise<{ results: Record<string, { ok: boolean; detail: string }>; channel: string; configured: boolean }> {
   const svc = client();
   const from = process.env.SOLAPI_SENDER_PHONE;
   const pfId = process.env.SOLAPI_PF_ID;
@@ -569,9 +569,9 @@ export async function sendGuestThanksBatch(reservationId: string, messages: Gues
   const fail = Object.keys(results).length - ok;
   await recordMessage({
     reservationId,
-    kind: "하객 감사 인사",
+    kind,
     channel: useTemplate ? "알림톡" : "문자",
-    recipient: `하객 ${messages.length}명`,
+    recipient: kind === "하객 감사 테스트" ? messages[0]?.phone ?? "" : `하객 ${messages.length}명`,
     templateId: useTemplate ? templateId : undefined,
     variables: useTemplate ? { ...(messages[0]?.variables ?? {}), ...(groupId ? { _solapiGroupId: groupId } : {}) } : undefined,
     content: useTemplate ? "" : messages[0]?.fallbackText ?? "",

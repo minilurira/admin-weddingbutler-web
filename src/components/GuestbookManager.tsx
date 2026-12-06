@@ -24,6 +24,8 @@ export interface GuestbookManagerProps {
   }[];
   /** 감사 인사를 받을 번호 수 (동의 + 아직 못 받음, 같은 번호는 1명) */
   targetCount: number;
+  /** 신랑신부 직접 결제·발송 내역 (최근 순) */
+  orders: { paymentId: string; paidLabel: string; count: number; amount: number; status: string; ok: number; failed: number }[];
 }
 
 const MAX_PHOTOS = 5;
@@ -122,7 +124,7 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
   function sendThanks() {
     if (!p.targetCount) return toast("감사 인사를 받을 하객이 없습니다.");
     const cost = Math.ceil(p.targetCount * 13);
-    if (!window.confirm(`감사 인사 동의를 한 ${p.targetCount}명에게 감사 알림톡을 보낼까요?\n예상 비용 약 ${cost.toLocaleString()}원 (알림톡 1건 약 13원 기준)\n\n보낸 뒤에는 신랑신부가 사진·문구를 고칠 수 없어요.`)) return;
+    if (!window.confirm(`직원이 무료로 대신 보내요.\n감사 인사 동의를 한 ${p.targetCount}명에게 감사 알림톡을 보낼까요?\n고객 결제 없이 회사 비용 약 ${cost.toLocaleString()}원 (알림톡 1건 약 13원 기준)\n\n보통은 신랑신부가 방명록 메뉴에서 직접 결제하고 보내요.\n보낸 뒤에는 신랑신부가 사진·문구를 고칠 수 없어요.`)) return;
     start(async () => {
       try {
         const r = await sendThanksNow(p.reservation.id);
@@ -292,11 +294,33 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
       <section style={card}>
         <h2 style={h2}>감사 알림톡</h2>
         <p style={sub}>
-          감사 인사에 동의한 하객에게 한 번씩 보내요 (같은 번호는 한 번만). 예상 비용 약 {Math.ceil(p.targetCount * 13).toLocaleString()}원 (1건 약 13원).
-          {p.thanksSentLabel ? ` 처음 보낸 시각: ${p.thanksSentLabel}. 그 뒤에 남긴 하객·실패한 하객만 다시 보내요.` : ""}
+          신랑신부가 축의 기록 방명록 메뉴에서 직접 결제(1명당 50원, 최소 1,000원)하고 보내요. 같은 번호는 한 번만 보내요.
+          {p.thanksSentLabel ? ` 처음 보낸 시각: ${p.thanksSentLabel}.` : ""}
         </p>
-        <button type="button" disabled={pending || !p.targetCount} onClick={sendThanks} style={{ ...primaryBtn, opacity: pending || !p.targetCount ? 0.5 : 1 }}>
-          {pending ? "처리 중…" : `감사 알림톡 보내기 (${p.targetCount}명)`}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+          <div style={stat}>아직 못 받은 하객<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{p.targetCount}명</b></div>
+          <div style={stat}>고객 결제 합계<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{p.orders.reduce((n, o) => n + o.amount, 0).toLocaleString()}원</b></div>
+        </div>
+        {p.orders.length ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
+            {p.orders.map((o) => (
+              <div key={o.paymentId} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5, color: "#413A3E", background: "#FAF7F8", borderRadius: 10, padding: "8px 12px" }}>
+                <span style={{ color: "#8C8188" }}>{o.paidLabel}</span>
+                <b>{o.count}명 · {o.amount.toLocaleString()}원 카드 결제</b>
+                {o.status === "sent" ? (
+                  <span style={tag("#E8F3EC", "#2F6B45")}>{o.ok}명 보냄{o.failed ? ` · ${o.failed}명 실패` : ""}</span>
+                ) : (
+                  <span style={tag("#FFF4E5", "#9A5B00")}>결제됨 · 발송 대기</span>
+                )}
+                <span style={{ color: "#B3A9AF", fontSize: 11 }}>{o.paymentId}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p style={{ ...sub, marginTop: -6 }}>아직 신랑신부가 결제한 내역이 없어요.</p>
+        )}
+        <button type="button" disabled={pending || !p.targetCount} onClick={sendThanks} style={{ ...outlineBtn, opacity: pending || !p.targetCount ? 0.5 : 1 }}>
+          {pending ? "처리 중…" : `직원이 무료로 대신 보내기 (${p.targetCount}명)`}
         </button>
       </section>
     </main>
