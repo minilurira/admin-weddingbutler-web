@@ -58,7 +58,23 @@ function deskSideLabel(shiftSide: string, reservationSide: string, couple: strin
   return cut(name ? `${side} (${name})` : side);
 }
 
-/** 버틀러팀: 이 예약에 배정된 버틀러 전원(본인 포함). 23자를 넘으면 "이강, 최소연 외 3명"처럼 줄인다. */
+/** 배정의 담당 쪽: 배정에 저장된 쪽이 먼저, 없으면 예약의 쪽(신랑측/신부측). 둘 다 없으면 "" */
+function effectiveSide(shiftSide: string, reservationSide: string): string {
+  return shiftSide || (reservationSide === "신랑측" || reservationSide === "신부측" ? reservationSide : "");
+}
+
+/** 버틀러팀에 넣을 동료(본인 포함): 받는 사람이 신랑측/신부측이면 같은 쪽 + 양쪽을 다 보는(양가 통합·담당 없음) 버틀러만,
+ * 받는 사람이 양가 통합이거나 담당이 없으면 전원 (2026-12-06 루리님 요청). */
+export function sameSideTeam<T extends { side: string }>(shifts: T[], me: { side: string }, reservationSide: string): T[] {
+  const mine = effectiveSide(me.side, reservationSide);
+  if (mine !== "신랑측" && mine !== "신부측") return shifts;
+  return shifts.filter((s) => {
+    const side = effectiveSide(s.side, reservationSide);
+    return side === mine || (side !== "신랑측" && side !== "신부측");
+  });
+}
+
+/** 버틀러팀: 넘겨받은 버틀러 이름들(본인 포함). 23자를 넘으면 "이강, 최소연 외 3명"처럼 줄인다. */
 function teamLabel(names: string[]): string {
   const full = names.join(", ");
   if (full.length <= 23) return full || "추후 안내";
@@ -70,7 +86,7 @@ function teamLabel(names: string[]): string {
 }
 
 /** 배정 기록 하나에 대해, 보낼 때가 됐고 아직 안 보냈으면 그 버틀러에게 보낸다. 화면·크론에 보여 줄 결과 문구를 돌려준다. */
-export async function notifyButlerShift(shiftId: string, mode: "assign" | "month" = "assign", today = kstToday()): Promise<{ sent: boolean; detail: string }> {
+export async function notifyButlerShift(shiftId: string, mode: "assign" | "month" | "resend" = "assign", today = kstToday()): Promise<{ sent: boolean; detail: string }> {
   await ensureFinanceTables();
   const shift = await prisma.butlerShift.findUnique({ where: { id: shiftId }, include: { butler: true } });
   if (!shift) return { sent: false, detail: "배정 없음" };
@@ -85,7 +101,8 @@ export async function notifyButlerShift(shiftId: string, mode: "assign" | "month
   if (!shift.butler.phone) return { sent: false, detail: "휴대폰 번호 미등록" };
 
   await ensureMessageLogTable();
-  const already = await prisma.messageLog.findFirst({
+  // "resend"는 관리자가 배정 카드의 [다시 보내기]로 직접 보낼 때라 받은 기록이 있어도 보낸다 (2026-12-06)
+  const already = mode === "resend" ? null : await prisma.messageLog.findFirst({
     where: {
       reservationId: r.id, kind: KIND, status: "sent", variables: { contains: `"_butlerId":"${shift.butlerId}"` },
       // 1일 발송은 이번 달(한국 1일 0시 이후)에 받은 기록이 있을 때만 건너뛴다
@@ -95,7 +112,8 @@ export async function notifyButlerShift(shiftId: string, mode: "assign" | "month
   });
   if (already) return { sent: false, detail: "이미 보냄" };
 
-  const team = await prisma.butlerShift.findMany({ where: { reservationId: r.id }, include: { butler: { select: { name: true } } }, orderBy: { createdAt: "asc" } });
+  const allShifts = await prisma.butlerShift.findMany({ where: { reservationId: r.id }, include: { butler: { select: { name: true } } }, orderBy: { createdAt: "asc" } });
+  const team = sameSideTeam(allShifts, shift, r.side);
   const couple = r.couple || r.customer;
   const variables = {
     "#{weddingDate}": weddingDateLabel(date, r.confirmTime),
@@ -103,7 +121,7 @@ export async function notifyButlerShift(shiftId: string, mode: "assign" | "month
     "#{couple}": cut(couple),
     "#{workStart}": workStartLabel(r.confirmTime),
     "#{deskSide}": deskSideLabel(shift.side, r.side, couple),
-    // 버틀러팀: 보내는 시점에 이 예약에 배정된 버틀러 전원(본인 포함, 2026-11-14 루리님 요청)
+    // 버틀러팀: 보내는 시점에 이 예약에 배정된 같은 쪽 버틀러(본인 포함, 2026-12-06 루리님 요청)
     "#{team}": teamLabel(team.map((t) => t.butler.name)),
     "#{pay}": won(shift.pay + shift.extra),
   };
@@ -188,7 +206,6 @@ async function sendDayBefore(reservationId: string, opts: { shiftId?: string; sk
   const r = await prisma.reservation.findUnique({ where: { id: reservationId } });
   if (!r || r.status === "취소" || !/^\d{4}-\d{2}-\d{2}$/.test(r.confirmDate)) return [];
   const shifts = await prisma.butlerShift.findMany({ where: { reservationId }, include: { butler: true }, orderBy: { createdAt: "asc" } });
-  const team = teamLabel(shifts.map((s) => s.butler.name));
   const weddingDate = weddingDateLabel(r.confirmDate, r.confirmTime);
   const out: { name: string; sent: boolean; detail: string }[] = [];
   for (const s of shifts) {
@@ -202,6 +219,7 @@ async function sendDayBefore(reservationId: string, opts: { shiftId?: string; sk
     }
     if (!s.butler.phone) { out.push({ name: s.butler.name, sent: false, detail: "휴대폰 번호 미등록" }); continue; }
     const couple = r.couple || r.customer;
+    const team = teamLabel(sameSideTeam(shifts, s, r.side).map((x) => x.butler.name));
     const start = workStartLabel(r.confirmTime);
     const variables = {
       "#{name}": s.butler.name,

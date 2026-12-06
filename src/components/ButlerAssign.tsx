@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { assignButler, getAssignment, sendDayBeforeNotice, setAssignmentSide, unassignButler } from "@/lib/assignActions";
+import { assignButler, getAssignment, resendStaffNotice, sendDayBeforeNotice, setAssignmentSide, unassignButler } from "@/lib/assignActions";
 import { getMessages } from "@/lib/messageActions";
 import type { MessageView } from "@/lib/messageView";
 import { formatStamp } from "@/lib/format";
@@ -24,7 +24,7 @@ function noticeStatus(notice: MessageView | undefined, hasPhone: boolean, date: 
     const again = date && date.slice(0, 7) > sentMonth ? ` · ${Number(date.slice(5, 7))}월 1일 다시 발송` : "";
     return { text: `보냄 ${formatStamp(new Date(notice.createdAt))}${again}`, ...ok };
   }
-  if (notice?.status === "failed") return { text: `실패${notice.detail ? ` (${notice.detail})` : ""} · 해제 후 다시 배정하면 재시도`, ...bad };
+  if (notice?.status === "failed") return { text: `실패${notice.detail ? ` (${notice.detail})` : ""} · [다시 보내기]로 재시도`, ...bad };
   if (isOwner) return { text: "오너 버틀러는 보내지 않음", ...wait };
   if (!hasOwner) return { text: "오너 버틀러 배정 후 발송", ...wait };
   if (!hasPhone) return { text: "휴대폰 번호 미등록", ...bad };
@@ -137,6 +137,9 @@ export default function ButlerAssign({ reservationId, required, cancelled, card 
               <span style={{ fontWeight: 700, padding: "2px 9px", borderRadius: 99, background: status.bg, color: status.color }}>알림톡 {status.text}</span>
               {notice && notice.status !== "skipped" && (
                 <button type="button" onClick={() => setOpenNotice(isOpen ? "" : a.shiftId)} style={{ border: 0, background: "transparent", color: "#8A3F61", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>{isOpen ? "닫기" : "보낸 내용 보기"}</button>
+              )}
+              {canSendDayBefore && notice && notice.status !== "skipped" && a.grade !== "owner" && (
+                <button type="button" disabled={busy || !a.hasPhone} onClick={() => { if (window.confirm(`${a.name} 님에게 업무 배정 알림톡을 지금 다시 보낼까요? 지금 배정 정보(담당·버틀러팀·정산금액)로 다시 만들어 보냅니다.`)) void run(() => resendStaffNotice(a.shiftId), "다시 보냈습니다."); }} style={{ border: 0, background: "transparent", color: "#8A3F61", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0, opacity: a.hasPhone ? 1 : 0.4 }}>다시 보내기</button>
               )}
               {canSendDayBefore && (
                 <button type="button" disabled={busy || !a.hasPhone} onClick={() => sendDayBefore(`${a.name} 님`, a.shiftId)} style={{ border: 0, background: "transparent", color: "#8A3F61", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0, opacity: a.hasPhone ? 1 : 0.4 }}>1일 전 안내 보내기</button>
