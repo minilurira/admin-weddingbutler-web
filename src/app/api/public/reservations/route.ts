@@ -8,6 +8,7 @@ import { sendNewReservationKakaoWorkNotice } from "@/lib/kakaowork";
 
 import { logError } from "@/lib/errorLog";
 import { saveReservationSource } from "@/lib/reservationSource";
+import { saveReservationEmail } from "@/lib/reservationEmail";
 export const dynamic = "force-dynamic";
 
 interface IncomingBody {
@@ -16,6 +17,7 @@ interface IncomingBody {
   couple?: string;
   side?: string; // "groom" | "bride" | "both"
   phone?: string;
+  email?: string; // 고객이 입력한 이메일
   weddingDate?: string; // "YYYY-MM-DD"
   weddingTime?: string; // "HH:MM"
   venue?: string;
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
     return badRequest("invalid JSON body");
   }
 
-  const { externalId, customer, couple, side, phone, weddingDate, weddingTime, venue, guestCount, plan, memo, customerMemo, source, paidAmount, paymentType, extraButlers, totalAmount, onsiteAmount: sentOnsite, region, travelFee, envelopeMode } = body;
+  const { externalId, customer, couple, side, phone, email, weddingDate, weddingTime, venue, guestCount, plan, memo, customerMemo, source, paidAmount, paymentType, extraButlers, totalAmount, onsiteAmount: sentOnsite, region, travelFee, envelopeMode } = body;
 
   if (!customer?.trim()) return badRequest("customer is required");
   if (!couple?.trim()) return badRequest("couple is required");
@@ -155,6 +157,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  if (typeof email === "string") await saveReservationEmail(created.id, email).catch((e) => logError("[api/public/reservations] save email failed", e));
   if (typeof source === "string") await saveReservationSource(created.id, source).catch((e) => logError("[api/public/reservations] save source failed", e));
 
   // waitUntil keeps the serverless function alive for these until they settle,
