@@ -22,9 +22,10 @@ export default async function GuestbookPage({ params }: { params: { id: string }
   if (!exists) notFound();
   const g = await getOrCreateGuestbook(params.id);
   const r = g.reservation;
-  const [entries, targets] = await Promise.all([
+  const [entries, targets, orders] = await Promise.all([
     prisma.guestbookEntry.findMany({ where: { guestbookId: g.id }, orderBy: { createdAt: "desc" } }),
     thanksTargets(g.id),
+    prisma.guestbookThanksOrder.findMany({ where: { guestbookId: g.id, status: { not: "pending" } }, orderBy: { createdAt: "desc" } }),
   ]);
   const names = coupleNames(g, r);
   const qr = await QRCode.toDataURL(guestUrl(g.code), { margin: 2, width: 720, color: { dark: "#2B2B2BFF", light: "#FFFFFFFF" } });
@@ -73,6 +74,22 @@ export default async function GuestbookPage({ params }: { params: { id: string }
       phoneDeleted: Boolean(e.phoneDeletedAt),
     })),
     targetCount: targetPhones.size,
+    // 신랑신부가 방명록 메뉴에서 직접 결제하고 보낸 내역
+    orders: orders.map((o) => {
+      let result: { ok?: number; failed?: number } = {};
+      try {
+        result = o.result ? JSON.parse(o.result) : {};
+      } catch {}
+      return {
+        paymentId: o.paymentId,
+        paidLabel: o.paidAt ? formatStamp(o.paidAt) : "",
+        count: o.count,
+        amount: o.amount,
+        status: o.status,
+        ok: result.ok ?? 0,
+        failed: result.failed ?? 0,
+      };
+    }),
   };
   return <GuestbookManager {...props} />;
 }

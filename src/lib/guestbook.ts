@@ -73,11 +73,25 @@ const DDL = [
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`,
   `CREATE INDEX IF NOT EXISTS "GuestbookAccess_guestbookId_createdAt_idx" ON "GuestbookAccess"("guestbookId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS "GuestbookThanksOrder" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "guestbookId" TEXT NOT NULL REFERENCES "Guestbook"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "paymentId" TEXT NOT NULL UNIQUE,
+  "entryIds" TEXT NOT NULL DEFAULT '[]',
+  "count" INTEGER NOT NULL,
+  "amount" INTEGER NOT NULL,
+  "status" TEXT NOT NULL DEFAULT 'pending',
+  "paidAt" TIMESTAMP(3),
+  "sentAt" TIMESTAMP(3),
+  "result" TEXT NOT NULL DEFAULT '',
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+  `CREATE INDEX IF NOT EXISTS "GuestbookThanksOrder_guestbookId_createdAt_idx" ON "GuestbookThanksOrder"("guestbookId", "createdAt")`,
 ];
 
 let ready: Promise<void> | null = null;
 
-/** Guestbook·GuestbookEntry·GuestbookAccess 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access 와 같은 문장) */
+/** Guestbook·GuestbookEntry·GuestbookAccess·GuestbookThanksOrder 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access, 20261206150000_guestbook_thanks_order 와 같은 문장) */
 export function ensureGuestbookTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {

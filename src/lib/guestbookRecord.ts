@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { loadOpenRecord } from "@/lib/publicRecord";
 import { OTP_MAX_ATTEMPTS, OTP_MAX_SENDS_PER_HOUR, OTP_TTL_MS, maskPhone, planCode } from "@/lib/records";
 import { sendSms } from "@/lib/sms";
+import { thanksSummary } from "@/lib/guestbookSend";
 import {
   MESSAGE_MAX, cleanPhotoPaths, cleanText, coupleNames, createPhotoUploads, entryView, getOrCreateGuestbook, parsePhotos, photoUrl, publicInfo,
   removePhotos, setupEditable, weddingStarted, type GuestbookWithReservation,
@@ -54,6 +55,8 @@ export async function coupleView(g: GuestbookWithReservation, phase: Found["phas
     started,
     entries: entries.map(entryView),
     guestbookCode: g.code,
+    // 감사 인사 직접 보내기(결제·테스트 발송) 요약. 예식이 시작된 뒤에만
+    thanks: started ? await thanksSummary(g, viewer) : null,
   };
 }
 
