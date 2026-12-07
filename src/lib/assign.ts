@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { ensureFinanceTables } from "@/lib/finance";
 import { gradePay, isButlerGrade } from "@/lib/financeCalc";
-import { resolveDeskSide } from "@/lib/pricing";
+import { isEventWedding, resolveDeskSide } from "@/lib/pricing";
 import { weddingDateLabel, workStartLabel } from "@/lib/butlerNotice";
 
 // 예약건에 버틀러를 배정하는 DB 로직. 배정 = 그 예약의 참석·정산 기록(ButlerShift)을 미리 만들어 두는 것이라
@@ -99,7 +99,7 @@ export async function createAssignment(reservationId: string, butlerId: string, 
   if (!butler) throw new Error("버틀러를 찾을 수 없습니다.");
   if (existing) throw new Error(`${butler.name} 님은 이미 이 예약에 배정되어 있습니다.`);
   const deskSide = resolveDeskSide(r.side, r.confirmPlan, side);
-  await prisma.butlerShift.create({ data: { butlerId, reservationId, date: r.confirmDate, grade, side: deskSide, pay: gradePay(grade, butler.name) } });
+  await prisma.butlerShift.create({ data: { butlerId, reservationId, date: r.confirmDate, grade, side: deskSide, pay: gradePay(grade, butler.name, isEventWedding(r.confirmPlan, r.confirmDate)) } });
 }
 
 /** 배정된 버틀러의 담당 쪽을 바꾼다. 지급 완료된 기록은 바꾸지 않는다. */

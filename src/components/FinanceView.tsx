@@ -4,15 +4,16 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGift, updateShiftGrade, updateShiftPay,
+  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, alignEventOwnerPay, updateShiftExtra, updateShiftGift, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
 import type { BankView } from "@/lib/bankSync";
 import { taxPlan, yearNet } from "@/lib/settlementCalc";
+import { isEventWedding } from "@/lib/pricing";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, ownerPay, shiftTotal, shiftsForSettlement, butlerPayout, shiftPayouts, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, ownerPay, ownerPayFor, shiftTotal, shiftsForSettlement, butlerPayout, shiftPayouts, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -554,6 +555,32 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             <p className="note">등급은 버틀러가 아니라 <b>참석할 때마다</b> 정합니다. 건당 기본 정산금: 스태프 {won(BUTLER_GRADES.staff.pay)} · 매니저 {won(BUTLER_GRADES.manager.pay)} · 오너 {won(BUTLER_GRADES.owner.pay)}. 스페셜 차지는 오너가 기본 정산금 외에 추가로 지급하는 돈으로, 기록마다 따로 입력합니다.</p>
           </div>
           {(() => {
+            // 이벤트가 예식인데 이미 지급된 오너 기록 중 이벤트 기준 금액(122,500 · 127,500)과 다른 것
+            const rows = shifts.flatMap((s) => {
+              const r = reservations.find((x) => x.id === s.rid);
+              const n = bName(s.butlerId).replace(/\s/g, "");
+              if (!s.paid || s.grade !== "owner" || !r || !isOwnerName(n) || !isEventWedding(r.plan, r.date)) return [];
+              const target = ownerPayFor(n, true);
+              return s.pay === target ? [] : [{ s, r, n, target }];
+            });
+            if (!rows.length) return null;
+            const diff = rows.reduce((a, x) => a + x.s.pay - x.target, 0);
+            return (
+              <div className="box"><h2>이벤트 예식인데 이미 지급된 오너 정산 <small className="sub">{rows.length}건 · 이벤트 기준보다 {won(diff)} 더 지급</small></h2>
+                <div className="scroll"><table style={{ minWidth: 560 }}>
+                  <thead><tr><th>예식일</th><th>예약</th><th>대표</th><th className="r">지급한 금액</th><th className="r">이벤트 기준</th><th className="r">차액</th><th>입금일</th></tr></thead>
+                  <tbody>{rows.map(({ s, r, n, target }) => (
+                    <tr key={s.id}><td className="num">{md(r.date)}</td><td>{r.couple} <small className="sub">{r.plan}</small></td><td>{n}</td><td className="r num">{won(s.pay)}</td><td className="r num">{won(target)}</td><td className="r num">{won(s.pay - target)}</td><td className="num">{s.paidDate ? md(s.paidDate) : "-"}</td></tr>
+                  ))}</tbody>
+                </table></div>
+                <div className="inline" style={{ marginTop: 10, gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button type="button" className="btn" onClick={() => { if (window.confirm(`${rows.length}건의 기록 금액을 이벤트 기준(이강 ${won(ownerPayFor("이강", true))} · 최소연 ${won(ownerPayFor("최소연", true))})으로 바꿀까요? 지급 완료 상태와 입금일은 그대로예요.`)) run(() => alignEventOwnerPay(rows.map((x) => x.s.id)), "이벤트 기준 금액으로 맞췄습니다."); }}>이벤트 기준 금액으로 맞추기</button>
+                  <p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>연말 이벤트가 예식은 오너 정산이 두 대표 합계 {won(250000)}(49:51)이에요. 이미 입금한 기록이라 자동으로 바꾸지 않았어요. 맞추면 내 정산·손익 비용도 새 금액으로 계산돼요.</p>
+                </div>
+              </div>
+            );
+          })()}
+          {(() => {
             // 오너 정산 (2026-12-07 루리님 결정): 대표마다 본인이 오너로 직접 나간(배정된) 예식의 기본 정산금만 받는다.
             // 확정 예약만, 예식일이 속한 달 기준. 스태프·매니저에게 떼주기로 한 돈은 그 오너 몫에서 뺀다.
             const sM = shiftsForSettlement(shifts, reservations, month), sA = shiftsForSettlement(shifts, reservations);
@@ -566,12 +593,12 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   <thead><tr><th>대표</th><th className="r">{Number(mm)}월</th><th className="r">전체 기간</th></tr></thead>
                   <tbody>
                     {OWNER_NAMES.map((n) => (
-                      <tr key={n}><td><b>{n}</b> <small className="sub">건당 {won(ownerPay(n))} · {Number(mm)}월 {eM[n].count}건 · 전체 {eA[n].count}건</small></td><td className="r num"><b>{won(eM[n].pay)}</b></td><td className="r num"><b>{won(eA[n].pay)}</b></td></tr>
+                      <tr key={n}><td><b>{n}</b> <small className="sub">{Number(mm)}월 {eM[n].count}건 · 전체 {eA[n].count}건</small></td><td className="r num"><b>{won(eM[n].pay)}</b></td><td className="r num"><b>{won(eA[n].pay)}</b></td></tr>
                     ))}
                     {anyGift && OWNER_NAMES.map((n) => <tr key={`g-${n}`}><td>{n} <small className="sub">떼주는 돈 뺀 실수령 (−{won(gM[n])})</small></td><td className="r num">{won(eM[n].pay - gM[n])}</td><td className="r num">{won(eA[n].pay - gA[n])}</td></tr>)}
                   </tbody>
                 </table></div>
-                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
+                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}이고, 연말 이벤트가 예식은 두 분 합계 {won(250000)}(이강 {won(ownerPayFor("이강", true))} · 최소연 {won(ownerPayFor("최소연", true))})입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
               </div>
             );
           })()}
@@ -590,7 +617,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   <select id="sGrade" value={sgGrade} onChange={(e) => setSGrade(e.target.value)}>
                     {(Object.keys(BUTLER_GRADES) as ButlerGrade[]).map((g) => <option key={g} value={g}>{BUTLER_GRADES[g].label} · {won(BUTLER_GRADES[g].pay)}</option>)}
                   </select></div>
-                <div className="field"><label htmlFor="sPay">기본 정산금(원)</label><input id="sPay" name="pay" inputMode="numeric" placeholder={`${gradePay(sgGrade, bName(sbId)).toLocaleString("ko-KR")} (등급 기본)`} /></div>
+                <div className="field"><label htmlFor="sPay">기본 정산금(원)</label><input id="sPay" name="pay" inputMode="numeric" placeholder={`${gradePay(sgGrade, bName(sbId), (() => { const r = reservations.find((x) => x.id === sRes); return !!r && isEventWedding(r.plan, r.date); })()).toLocaleString("ko-KR")} (등급 기본)`} /></div>
                 <div className="field"><label htmlFor="sExtra">스페셜 차지(원)</label><input id="sExtra" name="extra" inputMode="numeric" placeholder="없으면 비워 두세요" /></div>
                 <button className="btn" type="submit">기록 추가</button>
               </form>

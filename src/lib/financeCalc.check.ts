@@ -118,3 +118,12 @@ import { shiftPayouts } from "./financeCalc";
   assert.deepEqual([...m.values()], [122000, 100000, 153000, 147000]);
   console.log("shiftPayouts ok");
 }
+
+// 연말 이벤트 예식 오너 정산: 합계 250,000 → 122,500 / 127,500
+import { ownerPayFor } from "./financeCalc";
+assert.equal(ownerPayFor("이강", true), 122500);
+assert.equal(ownerPayFor("최소연", true), 127500);
+assert.equal(gradePay("owner", "최소연", true), 127500);
+assert.equal(gradePay("owner", "최소연"), 153000);
+assert.equal(gradePay("staff", "김", true), 75000);
+console.log("event owner pay ok");
