@@ -244,7 +244,7 @@ export async function updateShiftGift(id: string, amount: number, from: string) 
   revalidatePath("/reservations");
 }
 
-/** 이미 지급된 이벤트 예식 오너 기록을 이벤트 기준 금액(이강 122,500 · 최소연 127,500)으로 맞춘다. 지급 상태·입금일은 그대로. */
+/** 이벤트 예식 금액(122,500 · 127,500)으로 이미 지급된 오너 기록을 기본 금액(이강 147,000 · 최소연 153,000)으로 맞춘다. 지급 상태·입금일은 그대로. */
 export async function alignEventOwnerPay(ids: string[]) {
   await guard();
   const shifts = await prisma.butlerShift.findMany({ where: { id: { in: ids }, grade: "owner" }, include: { butler: { select: { name: true } } } });

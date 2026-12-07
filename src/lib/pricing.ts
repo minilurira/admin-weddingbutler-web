@@ -88,7 +88,7 @@ export function eventDiscount(planKey: string, date: string | null | undefined):
   return price === undefined ? 0 : Math.max(0, meta.base - price);
 }
 
-/** 이벤트가로 진행하는 예식인지 (오너 정산금이 2명 합계 250,000원으로 바뀐다) */
+/** 이벤트가로 진행하는 예식인지 */
 export const isEventWedding = (planKey: string, date: string | null | undefined): boolean => eventDiscount(planKey, date) > 0;
 
 /** 2026-10-25 약관 개정 전 예약의 기준 하객(스몰케어 200명, 스탠다드 300명). 종전 약관이 적용된다. */

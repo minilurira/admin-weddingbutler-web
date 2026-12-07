@@ -13,7 +13,7 @@ import { taxPlan, yearNet } from "@/lib/settlementCalc";
 import { isEventWedding } from "@/lib/pricing";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, ownerPay, ownerPayFor, shiftTotal, shiftsForSettlement, butlerPayout, shiftPayouts, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, ownerPay, ownerPayFor, LEGACY_EVENT_OWNER_PAY, shiftTotal, shiftsForSettlement, butlerPayout, shiftPayouts, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -555,27 +555,27 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             <p className="note">등급은 버틀러가 아니라 <b>참석할 때마다</b> 정합니다. 건당 기본 정산금: 스태프 {won(BUTLER_GRADES.staff.pay)} · 매니저 {won(BUTLER_GRADES.manager.pay)} · 오너 {won(BUTLER_GRADES.owner.pay)}. 스페셜 차지는 오너가 기본 정산금 외에 추가로 지급하는 돈으로, 기록마다 따로 입력합니다.</p>
           </div>
           {(() => {
-            // 이벤트가 예식인데 이미 지급된 오너 기록 중 이벤트 기준 금액(122,500 · 127,500)과 다른 것
+            // 이벤트가 예식인데 하루 동안 쓰던 이벤트 금액(122,500 · 127,500)으로 이미 지급된 오너 기록 (기본 금액보다 덜 지급)
             const rows = shifts.flatMap((s) => {
               const r = reservations.find((x) => x.id === s.rid);
               const n = bName(s.butlerId).replace(/\s/g, "");
               if (!s.paid || s.grade !== "owner" || !r || !isOwnerName(n) || !isEventWedding(r.plan, r.date)) return [];
               const target = ownerPayFor(n, true);
-              return s.pay === target ? [] : [{ s, r, n, target }];
+              return s.pay === LEGACY_EVENT_OWNER_PAY[n] ? [{ s, r, n, target }] : [];
             });
             if (!rows.length) return null;
-            const diff = rows.reduce((a, x) => a + x.s.pay - x.target, 0);
+            const diff = rows.reduce((a, x) => a + x.target - x.s.pay, 0);
             return (
-              <div className="box"><h2>이벤트 예식인데 이미 지급된 오너 정산 <small className="sub">{rows.length}건 · 이벤트 기준보다 {won(diff)} 더 지급</small></h2>
+              <div className="box"><h2>덜 지급된 이벤트 예식 오너 정산 <small className="sub">{rows.length}건 · 기본 금액보다 {won(diff)} 덜 지급</small></h2>
                 <div className="scroll"><table style={{ minWidth: 560 }}>
-                  <thead><tr><th>예식일</th><th>예약</th><th>대표</th><th className="r">지급한 금액</th><th className="r">이벤트 기준</th><th className="r">차액</th><th>입금일</th></tr></thead>
+                  <thead><tr><th>예식일</th><th>예약</th><th>대표</th><th className="r">지급한 금액</th><th className="r">기본 금액</th><th className="r">덜 준 금액</th><th>입금일</th></tr></thead>
                   <tbody>{rows.map(({ s, r, n, target }) => (
-                    <tr key={s.id}><td className="num">{md(r.date)}</td><td>{r.couple} <small className="sub">{r.plan}</small></td><td>{n}</td><td className="r num">{won(s.pay)}</td><td className="r num">{won(target)}</td><td className="r num">{won(s.pay - target)}</td><td className="num">{s.paidDate ? md(s.paidDate) : "-"}</td></tr>
+                    <tr key={s.id}><td className="num">{md(r.date)}</td><td>{r.couple} <small className="sub">{r.plan}</small></td><td>{n}</td><td className="r num">{won(s.pay)}</td><td className="r num">{won(target)}</td><td className="r num">{won(target - s.pay)}</td><td className="num">{s.paidDate ? md(s.paidDate) : "-"}</td></tr>
                   ))}</tbody>
                 </table></div>
                 <div className="inline" style={{ marginTop: 10, gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <button type="button" className="btn" onClick={() => { if (window.confirm(`${rows.length}건의 기록 금액을 이벤트 기준(이강 ${won(ownerPayFor("이강", true))} · 최소연 ${won(ownerPayFor("최소연", true))})으로 바꿀까요? 지급 완료 상태와 입금일은 그대로예요.`)) run(() => alignEventOwnerPay(rows.map((x) => x.s.id)), "이벤트 기준 금액으로 맞췄습니다."); }}>이벤트 기준 금액으로 맞추기</button>
-                  <p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>연말 이벤트가 예식은 오너 정산이 두 대표 합계 {won(250000)}(49:51)이에요. 이미 입금한 기록이라 자동으로 바꾸지 않았어요. 맞추면 내 정산·손익 비용도 새 금액으로 계산돼요.</p>
+                  <button type="button" className="btn" onClick={() => { if (window.confirm(`${rows.length}건의 기록 금액을 기본 금액(이강 ${won(ownerPayFor("이강"))} · 최소연 ${won(ownerPayFor("최소연"))})으로 바꿀까요? 지급 완료 상태와 입금일은 그대로라서, 덜 준 ${won(diff)}은 따로 입금해 주세요.`)) run(() => alignEventOwnerPay(rows.map((x) => x.s.id)), "기본 금액으로 맞췄습니다."); }}>30만원 기준으로 맞추기</button>
+                  <p className="note" style={{ margin: 0, flex: 1, minWidth: 220 }}>연말 이벤트가 예식도 오너 정산이 일반 예식과 같은 두 대표 합계 {won(300000)}로 돌아왔어요. 이미 입금한 기록이라 자동으로 바꾸지 않았어요. 맞추면 내 정산·손익 비용도 기본 금액으로 계산돼요.</p>
                 </div>
               </div>
             );
@@ -598,7 +598,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                     {anyGift && OWNER_NAMES.map((n) => <tr key={`g-${n}`}><td>{n} <small className="sub">떼주는 돈 뺀 실수령 (−{won(gM[n])})</small></td><td className="r num">{won(eM[n].pay - gM[n])}</td><td className="r num">{won(eA[n].pay - gA[n])}</td></tr>)}
                   </tbody>
                 </table></div>
-                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}이고, 연말 이벤트가 예식은 두 분 합계 {won(250000)}(이강 {won(ownerPayFor("이강", true))} · 최소연 {won(ownerPayFor("최소연", true))})입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
+                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}이고, 연말 이벤트가 예식도 같습니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
               </div>
             );
           })()}

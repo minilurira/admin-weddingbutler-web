@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { isOwnerName, ownerPay, ownerPayFor } from "@/lib/financeCalc";
+import { LEGACY_EVENT_OWNER_PAY, isOwnerName, ownerPay } from "@/lib/financeCalc";
 import { isEventWedding } from "@/lib/pricing";
 
 /**
@@ -95,19 +95,19 @@ const DDL = [
 ];
 
 /**
- * 2026-12-07 한 번만: 이벤트가 예식에 이미 배정돼 아직 지급하지 않은 오너 기록 중 기존 기준 금액(147,000 · 153,000) 그대로인 것을
- * 이벤트 기준(122,500 · 127,500)으로 바꾼다. 지급 완료 기록과 직접 고친 금액은 건드리지 않는다.
+ * 한 번만: 연말 이벤트 예식 오너 정산을 250,000 → 300,000으로 되돌린 뒤(2026-12-07 루리님 결정), 아직 지급하지 않은 오너 기록 중
+ * 이벤트 금액(122,500 · 127,500) 그대로인 것을 기본 금액(147,000 · 153,000)으로 되돌린다. 지급 완료 기록과 직접 고친 금액은 건드리지 않는다.
  */
-async function applyEventOwnerPayOnce() {
-  const KEY = "eventOwnerPayApplied";
+async function revertEventOwnerPayOnce() {
+  const KEY = "eventOwnerPayReverted";
   if (await prisma.financeSetting.findUnique({ where: { key: KEY } })) return;
   const shifts = await prisma.butlerShift.findMany({ where: { grade: "owner", paid: false }, include: { butler: { select: { name: true } } } });
   const rs = shifts.length ? await prisma.reservation.findMany({ where: { id: { in: Array.from(new Set(shifts.map((s) => s.reservationId))) } }, select: { id: true, confirmPlan: true, confirmDate: true } }) : [];
   for (const s of shifts) {
     const r = rs.find((x) => x.id === s.reservationId);
     const name = s.butler.name.replace(/\s/g, "");
-    if (!r || !isOwnerName(name) || !isEventWedding(r.confirmPlan, r.confirmDate) || s.pay !== ownerPay(name)) continue;
-    await prisma.butlerShift.update({ where: { id: s.id }, data: { pay: ownerPayFor(name, true) } });
+    if (!r || !isOwnerName(name) || !isEventWedding(r.confirmPlan, r.confirmDate) || s.pay !== LEGACY_EVENT_OWNER_PAY[name]) continue;
+    await prisma.butlerShift.update({ where: { id: s.id }, data: { pay: ownerPay(name) } });
   }
   await prisma.financeSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: new Date().toISOString() }, update: {} });
 }
@@ -124,7 +124,7 @@ export function ensureFinanceTables(): Promise<void> {
       // 참석 기록별 등급 도입 직후 한 번만: 이미 입력된 기록은 그 버틀러의 기본 등급을 이어받는다
       await prisma.$executeRawUnsafe(`UPDATE "ButlerShift" s SET "grade" = b."grade" FROM "Butler" b WHERE s."butlerId" = b."id" AND NOT EXISTS (SELECT 1 FROM "FinanceSetting" WHERE "key" = 'shiftGradeSeeded')`);
       await prisma.$executeRawUnsafe(`INSERT INTO "FinanceSetting" ("key", "value") VALUES ('shiftGradeSeeded', '1') ON CONFLICT ("key") DO NOTHING`);
-      await applyEventOwnerPayOnce();
+      await revertEventOwnerPayOnce();
     })().catch((e) => {
       ready = null; // 실패하면 다음 요청에서 다시 시도
       throw e;
