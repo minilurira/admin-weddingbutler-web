@@ -13,7 +13,7 @@ import { mySettlement } from "@/lib/settlementCalc";
 
 export const dynamic = "force-dynamic";
 
-// 대시보드 (2026-12-06 개편): 지금 할 일 3개 · 다가오는 예식 7일 · 이번 달 숫자(+광고·유입) · 예식 후 할 일. 캘린더는 캘린더 메뉴에서 본다
+// 대시보드 (2026-12-06 개편): 지금 할 일 3개 · 다가오는 예식 2주 · 이번 달 숫자(+광고·유입) · 예식 후 할 일. 캘린더는 캘린더 메뉴에서 본다
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const card: React.CSSProperties = { background: "#FFFFFF", border: "1px solid var(--wb-line-2, #EEE7EB)", borderRadius: 18, padding: "18px 20px", minWidth: 0 };
 const h2: React.CSSProperties = { margin: "0 0 12px", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "baseline", gap: 8 };
@@ -161,8 +161,8 @@ export default async function DashboardPage() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 18, marginBottom: 18, alignItems: "start" }}>
         <section style={card}>
-          <h2 style={h2}>다가오는 예식 <span style={sub}>7일 · {d.week.length}건</span></h2>
-          {d.week.length === 0 && <div style={{ fontSize: 13, color: "#8C8188" }}>7일 안에 확정된 예식이 없어요.</div>}
+          <h2 style={h2}>다가오는 예식 <span style={sub}>2주 · {d.week.length}건</span></h2>
+          {d.week.length === 0 && <div style={{ fontSize: 13, color: "#8C8188" }}>2주 안에 확정된 예식이 없어요.</div>}
           {d.week.map((w) => <WeddingRow key={w.id} w={w} today={d.today} />)}
         </section>
 

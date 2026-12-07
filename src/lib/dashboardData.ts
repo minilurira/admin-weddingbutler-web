@@ -49,7 +49,7 @@ export interface DashboardData {
 export async function loadDashboard(): Promise<DashboardData> {
   const now = new Date();
   const today = kstYmd(now);
-  const weekEnd = addDaysYmd(today, 6);
+  const weekEnd = addDaysYmd(today, 13) // 다가오는 예식: 오늘 포함 14일(2주);
   const monthPrefix = today.slice(0, 7);
   const monthStart = kstMonthStart(now);
   // 지난 달 같은 날짜·시각까지 (지난 달이 짧으면 말일까지)
