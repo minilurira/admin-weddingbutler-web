@@ -1,6 +1,6 @@
 // 대표 두 분의 정산 계산 (대시보드 "내 정산"·손익관리 종소세 칸이 함께 쓴다). prisma를 가져오지 않는 순수 함수.
 import type { FinanceData } from "@/components/FinanceView";
-import { OWNER_SPLIT, cardFee, ownerEarnings, ownerGiftsBy, estimateIncomeTax, nextTaxMonth, projectedBalanceAt, shiftsForSettlement, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
+import { OWNER_SPLIT, cardFee, ownerEarnings, ownerGiftsBy, estimateIncomeTax, nextTaxMonth, shiftsForSettlement, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
 
 type Partner = keyof typeof OWNER_SPLIT;
 
@@ -55,7 +55,8 @@ export function mySettlement(data: FinanceData, me: Partner) {
   const paid = mine.filter((s) => s.paid).length;
 
   const tax = taxPlan(data);
-  const balance = projectedBalanceAt(data, data.settings.feeRate, data.today, tax.endDate);
+  // 5월에 나누는 돈은 귀속 연도(예: 2026년) 몫만: 그 해 예식 기준 순이익 − 종소세 (2026-12-07 루리님 결정)
+  const balance = yearNet(data, tax.incomeYear).net;
   const afterTax = balance - tax.tax;
   const myMay = splitOwnerPay(Math.max(0, afterTax))[me];
 

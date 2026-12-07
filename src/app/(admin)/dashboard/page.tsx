@@ -120,11 +120,11 @@ async function MySettlement() {
           </div>
         </Link>
         <Link href="/finance?tab=bank" style={{ color: "#1E1A1C", minWidth: 0 }}>
-          <div style={label}>{mayY}년 {mayM}월 말 배분 예상 (종소세 후)</div>
+          <div style={label}>{mayY}년 {mayM}월 말 배분 예상 ({s.may.incomeYear}년분)</div>
           <div style={big}>{won(s.may.share)}</div>
           <div style={small}>
-            예상 잔액 {won(s.may.balance)} − 종소세 {won(s.may.tax)}{s.may.entered === null ? "(자동 추정)" : ""}<br />
-            {s.may.afterTax < 0 ? "예상 잔액이 종소세보다 적어 배분할 돈이 없어요" : `= ${won(s.may.afterTax)} × ${s.ratio}%`}
+            {s.may.incomeYear}년 순이익 {won(s.may.balance)} − 종소세 {won(s.may.tax)}{s.may.entered === null ? "(자동 추정)" : ""}<br />
+            {s.may.afterTax < 0 ? "순이익이 종소세보다 적어 배분할 돈이 없어요" : `= ${won(s.may.afterTax)} × ${s.ratio}%`}
           </div>
         </Link>
       </div>

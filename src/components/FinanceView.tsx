@@ -9,10 +9,10 @@ import {
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
 import type { BankView } from "@/lib/bankSync";
-import { taxPlan } from "@/lib/settlementCalc";
+import { taxPlan, yearNet } from "@/lib/settlementCalc";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, shiftTotal, shiftsForSettlement, butlerPayout, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, ownerPay, shiftTotal, shiftsForSettlement, butlerPayout, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -697,7 +697,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
           </div>
           {(() => {
             const t = taxPlan(data);
-            const bal = projectedBalanceAt(data, settings.feeRate, today, t.endDate);
+            const bal = yearNet(data, t.incomeYear).net; // 귀속 연도 예식 기준 순이익만 나눈다
             const after = bal - t.tax, sp = splitOwnerPay(Math.max(0, after));
             return (
               <div className="box"><h2>종합소득세 후 배분 <small className="sub">{t.month.slice(0, 4)}년 {Number(t.month.slice(5))}월 말 · {t.incomeYear}년 귀속 · 이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}</small></h2>
@@ -708,13 +708,13 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   <p className="note" style={{ margin: "0 0 6px", flex: 1, minWidth: 220 }}>{t.entered !== null ? "입력한 금액으로 계산해요. 칸을 비우면 자동 추정으로 돌아가요." : `입력 전이라 ${t.incomeYear}년 순이익(대표 오너 정산금은 비용에서 빼지 않음) ${won(t.taxBase)}에 기본세율과 지방소득세 10%를 매긴 대략의 금액(${won(t.estimate)})으로 계산해요. 공제·다른 소득은 반영하지 않으니 신고 금액이 나오면 입력해 주세요.`}</p>
                 </div>
                 <table style={{ marginTop: 8 }}><tbody>
-                  <tr><td>{Number(t.month.slice(5))}월 말 통장 잔액 (예상)</td><td className="r num">{won(bal)}</td></tr>
+                  <tr><td>{t.incomeYear}년 예식 기준 순이익</td><td className="r num">{won(bal)}</td></tr>
                   <tr><td>종합소득세 {t.entered !== null ? "(입력)" : "(자동 추정)"}</td><td className="r num">−{won(t.tax)}</td></tr>
                   <tr><td><b>배분할 금액</b></td><td className={`r num ${after < 0 ? "neg" : ""}`}><b>{won(after)}</b></td></tr>
                   <tr><td>이강 {OWNER_SPLIT.이강}%</td><td className="r num">{won(sp.이강)}</td></tr>
                   <tr><td>최소연 {OWNER_SPLIT.최소연}%</td><td className="r num">{won(sp.최소연)}</td></tr>
                 </tbody></table>
-                <p className="note">통장 잔액은 위 월별 표와 같은 예상치라 지금 잡힌 예약·비용·정산만 들어가요. 예약이 늘거나 비용이 생기면 바뀌어요. 각 대표 화면 대시보드의 &quot;내 정산&quot;에도 같은 금액이 나와요.</p>
+                <p className="note">{t.incomeYear}년 1~12월 예식 수입(카드 수수료 뺀 금액 + 현금, 남은 잔금은 예상)에서 그 해 비용(월·일회성 비용, 버틀러·오너 정산)을 뺀 금액이에요. 다음 해 예식의 예약금과 비용은 들어가지 않아요. 각 대표 화면 대시보드의 &quot;내 정산&quot;에도 같은 금액이 나와요.</p>
               </div>
             );
           })()}
