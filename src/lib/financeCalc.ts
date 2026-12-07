@@ -91,9 +91,19 @@ export function shiftsForSettlement<T extends { rid: string }>(shifts: readonly 
  * 회사 자체 수익 = 순수익에서 오너 몫까지 뺀 금액. 순수익에 이미 들어 있는 오너 기본 정산금(기록 금액)은
  * 오너 몫(예약당 300,000원)으로 바꿔 계산해 두 번 빼지 않는다. 한 분만 기록한 예약도 오너 몫 전액을 뺀다.
  */
-export function companyProfit(net: number, shifts: readonly { rid: string; grade: string; pay: number }[]): number {
-  const recorded = shifts.reduce((a, s) => a + (s.grade === "owner" ? s.pay : 0), 0);
-  return net + recorded - ownerPool(shifts).pool;
+export function companyProfit(net: number, _shifts: readonly { rid: string; grade: string; pay: number }[]): number {
+  // 2026-12-07 루리님 결정: 오너는 본인이 직접 나간 예식만 본인 정산금(기록 금액)을 받는다. 기록 금액이 이미 비용에 들어 있으므로 순수익 그대로.
+  return net;
+}
+
+/** 대표별 오너 정산: 본인이 오너 등급으로 배정(참석)된 기록의 기본 정산금 합계와 건수. nameOf: butlerId → 이름 */
+export function ownerEarnings(shifts: readonly { butlerId: string; grade: string; pay: number }[], nameOf: (id: string) => string): Record<OwnerName, { count: number; pay: number }> {
+  const out = Object.fromEntries(OWNER_NAMES.map((n) => [n, { count: 0, pay: 0 }])) as Record<OwnerName, { count: number; pay: number }>;
+  for (const s of shifts) {
+    const n = nameOf(s.butlerId).replace(/\s/g, "");
+    if (s.grade === "owner" && isOwnerName(n)) { out[n].count++; out[n].pay += s.pay; }
+  }
+  return out;
 }
 
 /** 예약에 보낸 결제 링크 중 통장 예상에 필요한 것. paid: 결제된 금액(환불 뺀 값)과 결제일. 미결제: 청구액, 그중 잔금 몫(balance), 예상 결제일(기한). */

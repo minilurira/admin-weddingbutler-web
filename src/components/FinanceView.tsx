@@ -12,7 +12,7 @@ import type { BankView } from "@/lib/bankSync";
 import { taxPlan } from "@/lib/settlementCalc";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, ownerPool, shiftTotal, shiftsForSettlement, butlerPayout, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, shiftTotal, shiftsForSettlement, butlerPayout, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -551,25 +551,24 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             <p className="note">등급은 버틀러가 아니라 <b>참석할 때마다</b> 정합니다. 건당 기본 정산금: 스태프 {won(BUTLER_GRADES.staff.pay)} · 매니저 {won(BUTLER_GRADES.manager.pay)} · 오너 {won(BUTLER_GRADES.owner.pay)}. 스페셜 차지는 오너가 기본 정산금 외에 추가로 지급하는 돈으로, 기록마다 따로 입력합니다.</p>
           </div>
           {(() => {
-            // 오너 등급 참석의 기본 정산금 합계를 이강 49 : 최소연 51로 나눈다 (누가 참석했는지와 무관, 스페셜 차지는 제외)
-            // 두 대표를 한 예약에 각각 배정해도 그 예약은 한 번만 센다
-            // 확정 예약만, 예식일이 속한 달 기준 (취소된 예약·예식일을 옮기기 전 날짜로 남은 기록은 빼거나 예식 달로 센다)
-            const { count: ownerMonth, pool: poolM } = ownerPool(shiftsForSettlement(shifts, reservations, month)), { count: ownerAll, pool: poolA } = ownerPool(shiftsForSettlement(shifts, reservations));
-            const m = splitOwnerPay(poolM), t = splitOwnerPay(poolA);
-            const gM = ownerGiftsBy(shiftsForSettlement(shifts, reservations, month)), gA = ownerGiftsBy(shiftsForSettlement(shifts, reservations));
+            // 오너 정산 (2026-12-07 루리님 결정): 대표마다 본인이 오너로 직접 나간(배정된) 예식의 기본 정산금만 받는다.
+            // 확정 예약만, 예식일이 속한 달 기준. 스태프·매니저에게 떼주기로 한 돈은 그 오너 몫에서 뺀다.
+            const sM = shiftsForSettlement(shifts, reservations, month), sA = shiftsForSettlement(shifts, reservations);
+            const eM = ownerEarnings(sM, bName), eA = ownerEarnings(sA, bName);
+            const gM = ownerGiftsBy(sM), gA = ownerGiftsBy(sA);
             const anyGift = OWNER_NAMES.some((n) => gM[n] || gA[n]);
             return (
-              <div className="box"><h2>오너 몫 배분 <small className="sub">이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}</small></h2>
+              <div className="box"><h2>오너 정산 <small className="sub">본인이 직접 나간 예식만</small></h2>
                 <div className="scroll"><table style={{ minWidth: 520 }}>
-                  <thead><tr><th>구분</th><th className="r">{Number(mm)}월</th><th className="r">전체 기간</th></tr></thead>
+                  <thead><tr><th>대표</th><th className="r">{Number(mm)}월</th><th className="r">전체 기간</th></tr></thead>
                   <tbody>
-                    <tr><td>오너 몫 합계 <small className="sub">오너 예약 {ownerMonth}건 · 전체 {ownerAll}건</small></td><td className="r num">{won(poolM)}</td><td className="r num">{won(poolA)}</td></tr>
-                    <tr><td><b>이강</b> <small className="sub">{OWNER_SPLIT.이강}%</small></td><td className="r num"><b>{won(m.이강)}</b></td><td className="r num"><b>{won(t.이강)}</b></td></tr>
-                    <tr><td><b>최소연</b> <small className="sub">{OWNER_SPLIT.최소연}%</small></td><td className="r num"><b>{won(m.최소연)}</b></td><td className="r num"><b>{won(t.최소연)}</b></td></tr>
-                    {anyGift && OWNER_NAMES.map((n) => <tr key={n}><td>{n} <small className="sub">떼주는 돈 뺀 실수령 (−{won(gM[n])})</small></td><td className="r num">{won(m[n] - gM[n])}</td><td className="r num">{won(t[n] - gA[n])}</td></tr>)}
+                    {OWNER_NAMES.map((n) => (
+                      <tr key={n}><td><b>{n}</b> <small className="sub">건당 {won(ownerPay(n))} · {Number(mm)}월 {eM[n].count}건 · 전체 {eA[n].count}건</small></td><td className="r num"><b>{won(eM[n].pay)}</b></td><td className="r num"><b>{won(eA[n].pay)}</b></td></tr>
+                    ))}
+                    {anyGift && OWNER_NAMES.map((n) => <tr key={`g-${n}`}><td>{n} <small className="sub">떼주는 돈 뺀 실수령 (−{won(gM[n])})</small></td><td className="r num">{won(eM[n].pay - gM[n])}</td><td className="r num">{won(eA[n].pay - gA[n])}</td></tr>)}
                   </tbody>
                 </table></div>
-                <p className="note">오너 등급 참석이 있는 예약마다 기본 정산금(1인 {won(BUTLER_GRADES.owner.pay)} × {OWNER_HEADCOUNT}명 = 건당 {won(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)}) 을 더해 두 분이 {OWNER_SPLIT.이강}:{OWNER_SPLIT.최소연}로 나눈 금액입니다. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 실제로 누가 참석했는지와 관계없이 계산하고, 스페셜 차지(오너가 추가로 지급하는 돈)는 포함하지 않습니다. 위의 버틀러 리스트와 비용 합계는 기록한 그대로이며 이 배분으로 바뀌지 않습니다.</p>
+                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
               </div>
             );
           })()}

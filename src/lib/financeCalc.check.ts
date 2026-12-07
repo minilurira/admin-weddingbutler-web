@@ -27,8 +27,8 @@ assert.equal(gradePay("owner", "이강"), 147000);
 assert.equal(gradePay("owner", "최소연"), 153000);
 assert.equal(gradePay("owner", "다른사람"), 150000);
 assert.equal(gradePay("staff", "이강"), 75000);
-assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }, { rid: "r1", grade: "owner", pay: 153000 }]), 1000000); // 두 분 모두 기록: 순수익과 같다
-assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }]), 847000);   // 한 분만 기록: 나머지 153,000도 뺀다
+assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }, { rid: "r1", grade: "owner", pay: 153000 }]), 1000000); // 순수익과 같다 (2026-12-07부터 본인이 나간 예식만)
+assert.equal(companyProfit(1000000, [{ rid: "r1", grade: "owner", pay: 147000 }]), 1000000);   // 한 분만 나가면 그분 정산금만 (이미 비용에 들어 있음)
 assert.equal(companyProfit(1000000, [{ rid: "r2", grade: "staff", pay: 75000 }]), 1000000);   // 스태프 정산은 이미 순수익에서 빠져 있다
 const keys = ["2026-10", "2026-11", "2026-12"];
 const rent = { kind: "monthly", amount: 100, date: "2026-09-05", payments: {} as Record<string, string> };
