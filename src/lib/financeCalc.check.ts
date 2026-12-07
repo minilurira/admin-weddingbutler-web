@@ -104,3 +104,17 @@ assert.equal(butlerPayout({ pay: 75000, extra: 0, ownerGift: 20000 }), 95000);
 assert.equal(shiftTotal({ pay: 75000, extra: 0 }), 75000); // 회사 비용은 떼주는 돈 제외
 assert.deepEqual(ownerGiftsBy([{ ownerGift: 20000, ownerGiftFrom: "최소연" }, { ownerGift: 5000, ownerGiftFrom: "이강" }, { ownerGift: 3000, ownerGiftFrom: "" }]), { 이강: 5000, 최소연: 20000 });
 console.log("ownerGift ok");
+
+// 지급 목록: 오너 줄에서 같은 예약에 떼준 돈 빼기
+import { shiftPayouts } from "./financeCalc";
+{
+  const names: Record<string, string> = { a: "이강", b: "유은서", c: "최소연" };
+  const m = shiftPayouts([
+    { id: "1", butlerId: "a", rid: "r", grade: "owner", pay: 147000, extra: 0 },
+    { id: "2", butlerId: "b", rid: "r", grade: "staff", pay: 75000, extra: 0, ownerGift: 25000, ownerGiftFrom: "이강" },
+    { id: "3", butlerId: "c", rid: "r", grade: "owner", pay: 153000, extra: 0 },
+    { id: "4", butlerId: "a", rid: "x", grade: "owner", pay: 147000, extra: 0 },
+  ], (id) => names[id]);
+  assert.deepEqual([...m.values()], [122000, 100000, 153000, 147000]);
+  console.log("shiftPayouts ok");
+}

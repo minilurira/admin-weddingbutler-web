@@ -55,6 +55,24 @@ export const isOwnerName = (v: unknown): v is OwnerName => typeof v === "string"
  * 회사 비용·통장 예상은 shiftTotal(떼주는 돈 제외)을 쓴다: 버틀러에게 더 나가는 만큼 그 오너에게 덜 나가서 회사 돈은 그대로다. */
 export const butlerPayout = (s: { pay: number; extra: number; ownerGift?: number }): number => s.pay + s.extra + (s.ownerGift ?? 0);
 
+/**
+ * 참석 기록마다 실제로 이체할 금액. 스태프·매니저는 butlerPayout, 오너 줄은 같은 예약에서 그 오너가 떼준 돈을 뺀다
+ * (떼준 돈은 오너 몫에서 버틀러에게 옮겨 가므로 합계는 회사 비용과 같다). nameOf: butlerId → 이름
+ */
+export function shiftPayouts(shifts: readonly { id: string; butlerId: string; rid: string; grade: string; pay: number; extra: number; ownerGift?: number; ownerGiftFrom?: string }[], nameOf: (id: string) => string): Map<string, number> {
+  const given = new Map<string, number>(); // `${rid}|${오너}` → 떼준 돈
+  for (const s of shifts) if (s.ownerGift && isOwnerName(s.ownerGiftFrom)) given.set(`${s.rid}|${s.ownerGiftFrom}`, (given.get(`${s.rid}|${s.ownerGiftFrom}`) ?? 0) + s.ownerGift);
+  const out = new Map<string, number>();
+  for (const s of shifts) {
+    let amount = butlerPayout(s);
+    const n = nameOf(s.butlerId).replace(/\s/g, "");
+    const key = `${s.rid}|${n}`;
+    if (s.grade === "owner" && isOwnerName(n) && given.has(key)) { amount -= given.get(key)!; given.delete(key); } // 한 예약에 같은 오너 줄이 둘이면 첫 줄에서만 뺀다
+    out.set(s.id, amount);
+  }
+  return out;
+}
+
 /** 오너별로 떼준 돈 합계 */
 export function ownerGiftsBy(shifts: readonly { ownerGift?: number; ownerGiftFrom?: string }[]): Record<OwnerName, number> {
   const out = Object.fromEntries(OWNER_NAMES.map((n) => [n, 0])) as Record<OwnerName, number>;
