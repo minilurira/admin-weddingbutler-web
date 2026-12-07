@@ -8,7 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
-import { gradePay, isButlerGrade, isOwnerName } from "@/lib/financeCalc";
+import { gradePay, isButlerGrade, isOwnerName, ownerPayFor } from "@/lib/financeCalc";
+import { isEventWedding } from "@/lib/pricing";
 import { bankManageUrl, syncBank } from "@/lib/bankSync";
 import { RECEIPT_MAX_FILES, RECEIPT_PATH, createReceiptUploads, parseReceipts, receiptExists, removeReceipts, signReceiptUrls, type Receipt } from "@/lib/receipts";
 
@@ -184,7 +185,7 @@ export async function addShift(input: { butlerId: string; date: string; reservat
   if (!isDate(input.date)) throw new Error("참석일을 확인해 주세요.");
   const [butler, reservation] = await Promise.all([
     prisma.butler.findUnique({ where: { id: input.butlerId } }),
-    prisma.reservation.findUnique({ where: { id: input.reservationId }, select: { id: true } }),
+    prisma.reservation.findUnique({ where: { id: input.reservationId }, select: { id: true, confirmPlan: true, confirmDate: true } }),
   ]);
   if (!butler) throw new Error("버틀러를 찾을 수 없습니다.");
   // 등급은 이번 참석마다 정한다. 말하지 않으면 그 버틀러의 기본 등급.
@@ -197,7 +198,7 @@ export async function addShift(input: { butlerId: string; date: string; reservat
       date: input.date,
       reservationId: reservation.id,
       grade,
-      pay: input.pay == null ? gradePay(grade, butler.name) : money(input.pay),
+      pay: input.pay == null ? gradePay(grade, butler.name, isEventWedding(reservation.confirmPlan, reservation.confirmDate)) : money(input.pay),
       extra: input.extra ? money(input.extra) : 0,
     },
   });
@@ -216,7 +217,8 @@ export async function updateShiftGrade(id: string, grade: string) {
   if (!isButlerGrade(grade)) throw new Error("등급을 확인해 주세요.");
   const shift = await prisma.butlerShift.findUnique({ where: { id }, include: { butler: { select: { name: true } } } });
   if (!shift) return;
-  await prisma.butlerShift.update({ where: { id }, data: { grade, pay: gradePay(grade, shift.butler.name), ...(grade === "owner" ? { ownerGift: 0, ownerGiftFrom: "" } : {}) } });
+  const r = await prisma.reservation.findUnique({ where: { id: shift.reservationId }, select: { confirmPlan: true, confirmDate: true } });
+  await prisma.butlerShift.update({ where: { id }, data: { grade, pay: gradePay(grade, shift.butler.name, !!r && isEventWedding(r.confirmPlan, r.confirmDate)), ...(grade === "owner" ? { ownerGift: 0, ownerGiftFrom: "" } : {}) } });
   done();
   // 오너 등급으로 바뀌면 기다리던 스태프 업무 배정 알림톡이 이때 나갈 수 있다
   if (grade === "owner") await notifyReservationButlers(shift.reservationId);
@@ -240,6 +242,24 @@ export async function updateShiftGift(id: string, amount: number, from: string) 
   done();
   revalidatePath("/dashboard");
   revalidatePath("/reservations");
+}
+
+/** 이미 지급된 이벤트 예식 오너 기록을 이벤트 기준 금액(이강 122,500 · 최소연 127,500)으로 맞춘다. 지급 상태·입금일은 그대로. */
+export async function alignEventOwnerPay(ids: string[]) {
+  await guard();
+  const shifts = await prisma.butlerShift.findMany({ where: { id: { in: ids }, grade: "owner" }, include: { butler: { select: { name: true } } } });
+  const rs = await prisma.reservation.findMany({ where: { id: { in: shifts.map((s) => s.reservationId) } }, select: { id: true, confirmPlan: true, confirmDate: true } });
+  let n = 0;
+  for (const s of shifts) {
+    const r = rs.find((x) => x.id === s.reservationId);
+    const name = s.butler.name.replace(/\s/g, "");
+    if (!r || !isEventWedding(r.confirmPlan, r.confirmDate) || !isOwnerName(name)) continue;
+    await prisma.butlerShift.update({ where: { id: s.id }, data: { pay: ownerPayFor(name, true) } });
+    n++;
+  }
+  done();
+  revalidatePath("/dashboard");
+  return n;
 }
 
 /** 지급 완료로 처리하고 실제 입금일을 기록한다. 날짜를 안 주면 오늘(한국시간). paid=false면 날짜도 지운다. */

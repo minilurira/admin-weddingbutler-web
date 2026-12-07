@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { isOwnerName, ownerPay, ownerPayFor } from "@/lib/financeCalc";
+import { isEventWedding } from "@/lib/pricing";
 
 /**
  * 손익관리·버틀러 관리 테이블 생성문. prisma/migrations/20261024090000_add_finance/migration.sql 과 같은 내용이다.
@@ -92,6 +94,24 @@ const DDL = [
   )`,
 ];
 
+/**
+ * 2026-12-07 한 번만: 이벤트가 예식에 이미 배정돼 아직 지급하지 않은 오너 기록 중 기존 기준 금액(147,000 · 153,000) 그대로인 것을
+ * 이벤트 기준(122,500 · 127,500)으로 바꾼다. 지급 완료 기록과 직접 고친 금액은 건드리지 않는다.
+ */
+async function applyEventOwnerPayOnce() {
+  const KEY = "eventOwnerPayApplied";
+  if (await prisma.financeSetting.findUnique({ where: { key: KEY } })) return;
+  const shifts = await prisma.butlerShift.findMany({ where: { grade: "owner", paid: false }, include: { butler: { select: { name: true } } } });
+  const rs = shifts.length ? await prisma.reservation.findMany({ where: { id: { in: Array.from(new Set(shifts.map((s) => s.reservationId))) } }, select: { id: true, confirmPlan: true, confirmDate: true } }) : [];
+  for (const s of shifts) {
+    const r = rs.find((x) => x.id === s.reservationId);
+    const name = s.butler.name.replace(/\s/g, "");
+    if (!r || !isOwnerName(name) || !isEventWedding(r.confirmPlan, r.confirmDate) || s.pay !== ownerPay(name)) continue;
+    await prisma.butlerShift.update({ where: { id: s.id }, data: { pay: ownerPayFor(name, true) } });
+  }
+  await prisma.financeSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: new Date().toISOString() }, update: {} });
+}
+
 let ready: Promise<void> | null = null;
 
 export function ensureFinanceTables(): Promise<void> {
@@ -104,6 +124,7 @@ export function ensureFinanceTables(): Promise<void> {
       // 참석 기록별 등급 도입 직후 한 번만: 이미 입력된 기록은 그 버틀러의 기본 등급을 이어받는다
       await prisma.$executeRawUnsafe(`UPDATE "ButlerShift" s SET "grade" = b."grade" FROM "Butler" b WHERE s."butlerId" = b."id" AND NOT EXISTS (SELECT 1 FROM "FinanceSetting" WHERE "key" = 'shiftGradeSeeded')`);
       await prisma.$executeRawUnsafe(`INSERT INTO "FinanceSetting" ("key", "value") VALUES ('shiftGradeSeeded', '1') ON CONFLICT ("key") DO NOTHING`);
+      await applyEventOwnerPayOnce();
     })().catch((e) => {
       ready = null; // 실패하면 다음 요청에서 다시 시도
       throw e;

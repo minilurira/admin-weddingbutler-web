@@ -38,8 +38,8 @@ export type ButlerGrade = keyof typeof BUTLER_GRADES;
 
 export const isButlerGrade = (v: unknown): v is ButlerGrade => typeof v === "string" && v in BUTLER_GRADES;
 /** 등급의 건당 기본 정산금 (알 수 없는 등급은 스태프로 본다). 오너 등급은 이강 147,000 / 최소연 153,000, 그 밖의 이름은 150,000. */
-export const gradePay = (grade: string, name?: string): number =>
-  grade === "owner" && (name === "이강" || name === "최소연") ? ownerPay(name) : BUTLER_GRADES[isButlerGrade(grade) ? grade : "staff"].pay;
+export const gradePay = (grade: string, name?: string, event = false): number =>
+  grade === "owner" && (name === "이강" || name === "최소연") ? ownerPayFor(name, event) : BUTLER_GRADES[isButlerGrade(grade) ? grade : "staff"].pay;
 /** 한 건의 정산 합계 = 기본 정산금 + 스페셜 차지(오너가 추가로 지급하는 돈) */
 export const shiftTotal = (s: { pay: number; extra: number }): number => s.pay + s.extra;
 
@@ -171,6 +171,12 @@ export function companyProfitAll(
 
 /** 오너 등급 한 건에서 대표 한 명의 기본 정산금: 두 대표 합 300,000원을 49:51로 → 이강 147,000 / 최소연 153,000 */
 export const ownerPay = (name: keyof typeof OWNER_SPLIT): number => splitOwnerPay(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)[name];
+
+/** 연말 이벤트가로 진행한 예식의 오너 정산: 두 대표 합계 250,000원을 49:51 → 이강 122,500 / 최소연 127,500 (2026-12-07 루리님 결정) */
+export const EVENT_OWNER_POOL = 250000;
+/** 대표 한 명의 오너 기본 정산금. event = 이벤트가 예식(src/lib/pricing.ts isEventWedding) */
+export const ownerPayFor = (name: keyof typeof OWNER_SPLIT, event = false): number =>
+  event ? splitOwnerPay(EVENT_OWNER_POOL)[name] : ownerPay(name);
 
 /**
  * 통장 잔액 예상용 비용 출금(건별): 비용의 각 지급 건(월 비용은 시작월부터 마지막 달까지 달마다, 일회성은 한 번)이 나가는 날을
