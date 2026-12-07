@@ -172,11 +172,13 @@ export function companyProfitAll(
 /** 오너 등급 한 건에서 대표 한 명의 기본 정산금: 두 대표 합 300,000원을 49:51로 → 이강 147,000 / 최소연 153,000 */
 export const ownerPay = (name: keyof typeof OWNER_SPLIT): number => splitOwnerPay(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)[name];
 
-/** 연말 이벤트가로 진행한 예식의 오너 정산: 두 대표 합계 250,000원을 49:51 → 이강 122,500 / 최소연 127,500 (2026-12-07 루리님 결정) */
-export const EVENT_OWNER_POOL = 250000;
-/** 대표 한 명의 오너 기본 정산금. event = 이벤트가 예식(src/lib/pricing.ts isEventWedding) */
-export const ownerPayFor = (name: keyof typeof OWNER_SPLIT, event = false): number =>
-  event ? splitOwnerPay(EVENT_OWNER_POOL)[name] : ownerPay(name);
+/**
+ * 대표 한 명의 오너 기본 정산금. 연말 이벤트가 예식도 일반 예식과 같다(이강 147,000 / 최소연 153,000).
+ * 2026-12-07 루리님 결정: 이벤트 예식 합계 250,000원 규칙(admin PR #87)을 되돌려 다시 300,000원. event 인자는 호출부 호환용으로 남긴다.
+ */
+export const ownerPayFor = (name: keyof typeof OWNER_SPLIT, _event = false): number => ownerPay(name);
+/** 2026-12-07 하루 동안 쓰던 이벤트 예식 오너 정산(합계 250,000 → 122,500 / 127,500). 그 금액으로 남은 기록을 되돌릴 때만 쓴다. */
+export const LEGACY_EVENT_OWNER_PAY = splitOwnerPay(250000);
 
 /**
  * 통장 잔액 예상용 비용 출금(건별): 비용의 각 지급 건(월 비용은 시작월부터 마지막 달까지 달마다, 일회성은 한 번)이 나가는 날을

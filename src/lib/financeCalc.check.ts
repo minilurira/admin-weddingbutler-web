@@ -119,11 +119,12 @@ import { shiftPayouts } from "./financeCalc";
   console.log("shiftPayouts ok");
 }
 
-// 연말 이벤트 예식 오너 정산: 합계 250,000 → 122,500 / 127,500
-import { ownerPayFor } from "./financeCalc";
-assert.equal(ownerPayFor("이강", true), 122500);
-assert.equal(ownerPayFor("최소연", true), 127500);
-assert.equal(gradePay("owner", "최소연", true), 127500);
+// 연말 이벤트 예식 오너 정산도 일반과 같다(2026-12-07 되돌림): 147,000 / 153,000. 되돌릴 옛 금액은 122,500 / 127,500
+import { ownerPayFor, LEGACY_EVENT_OWNER_PAY } from "./financeCalc";
+assert.equal(ownerPayFor("이강", true), 147000);
+assert.equal(ownerPayFor("최소연", true), 153000);
+assert.equal(gradePay("owner", "최소연", true), 153000);
+assert.deepEqual(LEGACY_EVENT_OWNER_PAY, { 이강: 122500, 최소연: 127500 });
 assert.equal(gradePay("owner", "최소연"), 153000);
 assert.equal(gradePay("staff", "김", true), 75000);
 console.log("event owner pay ok");
