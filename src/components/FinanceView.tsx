@@ -4,7 +4,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGrade, updateShiftPay,
+  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, updateShiftExtra, updateShiftGift, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
@@ -12,7 +12,7 @@ import type { BankView } from "@/lib/bankSync";
 import { taxPlan } from "@/lib/settlementCalc";
 import { ReceiptCell, ReceiptPicker, uploadReceipts } from "./CostReceipts";
 import { formatPhone } from "@/lib/format";
-import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_HEADCOUNT, OWNER_SPLIT, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, ownerPool, shiftTotal, shiftsForSettlement, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
+import { BUTLER_GRADES, CARD_SETTLE_BUSINESS_DAYS, OWNER_SPLIT, ownerEarnings, addBusinessDays, cardFee, companyProfit, companyProfitAll, bankBizStart, bankEvents, dayBefore, gradePay, monthKeys, projectedBalanceAt, ownerPay, shiftTotal, shiftsForSettlement, butlerPayout, ownerGiftsBy, isOwnerName, OWNER_NAMES, splitInflow, splitOwnerPay, type BankEvent, type ButlerGrade, type FinanceLink } from "@/lib/financeCalc";
 
 export interface FinanceData {
   today: string;
@@ -21,7 +21,7 @@ export interface FinanceData {
   reservations: { id: string; date: string; couple: string; plan: string; total: number; card: number; paidDate: string; cash: number | null; received: number; links: FinanceLink[] }[];
   costs: { id: string; name: string; amount: number; kind: "once" | "monthly"; date: string; memo: string; payments: Record<string, string>; receipts: Receipt[] }[];
   butlers: { id: string; name: string; grade: string; bankName: string; accountNumber: string; accountHolder: string; phone: string }[];
-  shifts: { id: string; butlerId: string; date: string; rid: string; grade: string; pay: number; extra: number; paid: boolean; paidDate: string }[];
+  shifts: { id: string; butlerId: string; date: string; rid: string; grade: string; pay: number; extra: number; ownerGift: number; ownerGiftFrom: string; paid: boolean; paidDate: string }[];
 }
 
 type Tab = "income" | "cost" | "butler" | "bank" | "recon";
@@ -53,6 +53,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
   const [cFiles, setCFiles] = useState<File[]>([]); // 비용 입력: 고른 증빙 파일
   const [cBusy, setCBusy] = useState(false);
   const [hideTest, setHideTest] = useState(true);
+  const [giftFrom, setGiftFrom] = useState<Record<string, string>>({}); // 떼주는 돈: 금액 입력 전에 고른 오너
   const [bankBusy, setBankBusy] = useState(false); // 테스트 거래([TEST]·1,000원 이하)는 기본으로 숨긴다
 
   /** 선택한 달(접수일 기준)의 결제를 포트원과 맞춰 본다. 읽기 전용이라 언제 눌러도 안전하다. */
@@ -246,8 +247,8 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
         <div className="sum">
           <div className="tile"><small>{Number(mm)}월 버틀러 정산</small><b className="num">{won(pay)}</b><span>기본 정산금 {won(ms.reduce((a, s) => a + s.pay, 0))} · 스페셜 차지 {won(ms.reduce((a, s) => a + s.extra, 0))}</span></div>
           <div className="tile"><small>{Number(mm)}월 참석</small><b className="num">{ms.length}회</b><span>버틀러 {new Set(ms.map((s) => s.butlerId)).size}명</span></div>
-          <div className="tile net"><small>미지급 (이번 달)</small><b className="num">{won(unpaid.reduce((a, s) => a + shiftTotal(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
-          <div className="tile"><small>누적 총 수입 (전체 기간)</small><b className="num">{won(shifts.reduce((a, s) => a + shiftTotal(s), 0))}</b><span>지급 완료 {won(shifts.filter((s) => s.paid).reduce((a, s) => a + shiftTotal(s), 0))}</span></div>
+          <div className="tile net"><small>미지급 (이번 달)</small><b className="num">{won(unpaid.reduce((a, s) => a + butlerPayout(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
+          <div className="tile"><small>누적 총 수입 (전체 기간)</small><b className="num">{won(shifts.reduce((a, s) => a + butlerPayout(s), 0))}</b><span>지급 완료 {won(shifts.filter((s) => s.paid).reduce((a, s) => a + butlerPayout(s), 0))}</span></div>
         </div>
       ) : allView ? (
       <>
@@ -278,7 +279,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
         <div className="tile"><small>실수입 (카드수수료 제외)</small><b className="num">{won(income)}</b><span>매출 {won(gross)} − 수수료 {won(fee)}</span></div>
         <div className="tile"><small>총 비용</small><b className="num">{won(cost)}</b><span>월 {won(monthly)} · 일회성 {won(once)} · 버틀러 {won(pay)}</span></div>
         <div className="tile net"><small>순수익 (실수입 − 비용)</small><b className="num">{won(net)}</b><span>{income ? `이익률 ${Math.round((net / income) * 100)}%` : "수입 없음"}</span></div>
-        <div className="tile"><small>버틀러 미정산</small><b className="num">{won(unpaid.reduce((a, s) => a + shiftTotal(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
+        <div className="tile"><small>버틀러 미정산</small><b className="num">{won(unpaid.reduce((a, s) => a + butlerPayout(s), 0))}</b><span>{unpaid.length}건 지급 대기</span></div>
         <div className="tile"><small>{Number(mm)}월 말 통장 잔액 {curProj?.fixed ? "(확정)" : "(예상)"}</small><b className={`num ${curProj && curProj.end < 0 ? "neg" : ""}`}>{curProj ? won(curProj.end) : "-"}</b><span>{curProj ? `사업 시작 ${md(bizStart)} 0원부터 계산` : "사업 시작 전"}</span></div>
         <div className="tile"><small>현재 통장 잔액 (예상)</small><b className={`num ${nowBalance < 0 ? "neg" : ""}`}>{won(nowBalance)}</b><span>{bank.balance !== null ? `실제 ${won(bank.balance)} · 차이 ${bankDiff! >= 0 ? "+" : "−"}${won(Math.abs(bankDiff!))}` : `오늘(${md(today)}) 기준`}</span></div>
         <div className="tile net"><small>누적 순이익 (실수입 − 비용)</small><b className="num">{won(cumNet)}</b>
@@ -377,7 +378,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
           {(() => {
             // 이번 달 미지급 비용 + 버틀러 정산을 한 번에 지급 완료로 기록한다 (지급일은 아래 "실제 지급일"과 같은 값, 기본 오늘)
             const openAll = costs.filter((x) => !x.payments[month] && (x.kind === "monthly" ? x.date.slice(0, 7) <= month : inMonth(x.date)));
-            const total = openAll.reduce((a, x) => a + x.amount, 0) + unpaid.reduce((a, x) => a + shiftTotal(x), 0), n = openAll.length + unpaid.length;
+            const total = openAll.reduce((a, x) => a + x.amount, 0) + unpaid.reduce((a, x) => a + butlerPayout(x), 0), n = openAll.length + unpaid.length;
             return (
               <div className="box"><h2>한 번에 지급 완료 처리 <small className="sub">{yy}년 {Number(mm)}월 미지급 {n}건 · {won(total)}</small></h2>
                 <div className="inline">
@@ -422,7 +423,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
               );
             })}
           </div>
-          <div className="box"><h2>버틀러 정산 <small className="sub">{yy}년 {Number(mm)}월 · 지급 {won(ms.filter((s) => s.paid).reduce((a, s) => a + shiftTotal(s), 0))} · 미지급 {won(unpaid.reduce((a, s) => a + shiftTotal(s), 0))}</small></h2>
+          <div className="box"><h2>버틀러 정산 <small className="sub">{yy}년 {Number(mm)}월 · 지급 {won(ms.filter((s) => s.paid).reduce((a, s) => a + butlerPayout(s), 0))} · 미지급 {won(unpaid.reduce((a, s) => a + butlerPayout(s), 0))}</small></h2>
             <div className="scroll"><table style={{ minWidth: 520 }}>
               <thead><tr><th>버틀러</th><th>참석일</th><th className="r">정산금</th><th>{Number(mm)}월 지급</th></tr></thead>
               <tbody>
@@ -431,7 +432,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   <tr key={s.id}>
                     <td>{bName(s.butlerId)}</td>
                     <td className="num">{md(s.date)}</td>
-                    <td className="r num">{won(shiftTotal(s))}</td>
+                    <td className="r num">{won(butlerPayout(s))}</td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       {s.paid
                         ? <><span className="pill good">지급 완료</span>{" "}
@@ -450,10 +451,10 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             const open = costs.filter((x) => !x.payments[month] && (x.kind === "monthly" ? x.date.slice(0, 7) <= month : inMonth(x.date)));
             const ids = open.map((x) => x.id), picked = open.filter((x) => selCost.includes(x.id));
             const pickedShifts = unpaid.filter((s) => selShift.includes(s.id));
-            const sum = picked.reduce((a, x) => a + x.amount, 0) + pickedShifts.reduce((a, s) => a + shiftTotal(s), 0);
+            const sum = picked.reduce((a, x) => a + x.amount, 0) + pickedShifts.reduce((a, s) => a + butlerPayout(s), 0);
             const nPick = picked.length + pickedShifts.length, nAll = open.length + unpaid.length;
             return (
-              <div className="box"><h2>합계로 지급 <small className="sub">{yy}년 {Number(mm)}월 미지급 {won(open.reduce((a, x) => a + x.amount, 0) + unpaid.reduce((a, s) => a + shiftTotal(s), 0))} ({nAll}건, 버틀러 정산 포함)</small></h2>
+              <div className="box"><h2>합계로 지급 <small className="sub">{yy}년 {Number(mm)}월 미지급 {won(open.reduce((a, x) => a + x.amount, 0) + unpaid.reduce((a, s) => a + butlerPayout(s), 0))} ({nAll}건, 버틀러 정산 포함)</small></h2>
                 <div className="inline">
                   <button type="button" className="btn" disabled={!nAll} onClick={() => { const all = nPick === nAll; setSelCost(all ? [] : ids); setSelShift(all ? [] : unpaid.map((s) => s.id)); }}>{nPick === nAll && nAll ? "선택 해제" : "미지급 전체 선택"}</button>
                   <div className="field"><label htmlFor="payDate">실제 지급일</label><input id="payDate" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></div>
@@ -485,9 +486,9 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                 {butlers.length === 0 && <tr><td colSpan={9} className="empty">아래에서 버틀러를 먼저 추가해 주세요.</td></tr>}
                 {butlers.map((b) => {
                   const all = shifts.filter((s) => s.butlerId === b.id);
-                  const total = all.reduce((a, s) => a + shiftTotal(s), 0);
-                  const paidSum = all.filter((s) => s.paid).reduce((a, s) => a + shiftTotal(s), 0);
-                  const monthSum = ms.filter((s) => s.butlerId === b.id).reduce((a, s) => a + shiftTotal(s), 0);
+                  const total = all.reduce((a, s) => a + butlerPayout(s), 0);
+                  const paidSum = all.filter((s) => s.paid).reduce((a, s) => a + butlerPayout(s), 0);
+                  const monthSum = ms.filter((s) => s.butlerId === b.id).reduce((a, s) => a + butlerPayout(s), 0);
                   const confirming = delButler === b.id;
                   return (
                     <tr key={b.id}>
@@ -540,7 +541,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={3}>버틀러 총 수입</td><td className="r num">{shifts.length}회</td><td className="r num">{won(shifts.reduce((a, s) => a + shiftTotal(s), 0))}</td><td className="r num">{won(shifts.filter((s) => s.paid).reduce((a, s) => a + shiftTotal(s), 0))}</td><td className="r num">{won(shifts.filter((s) => !s.paid).reduce((a, s) => a + shiftTotal(s), 0))}</td><td className="r num">{won(pay)}</td><td /></tr></tfoot>
+              <tfoot><tr><td colSpan={3}>버틀러 총 수입</td><td className="r num">{shifts.length}회</td><td className="r num">{won(shifts.reduce((a, s) => a + butlerPayout(s), 0))}</td><td className="r num">{won(shifts.filter((s) => s.paid).reduce((a, s) => a + butlerPayout(s), 0))}</td><td className="r num">{won(shifts.filter((s) => !s.paid).reduce((a, s) => a + butlerPayout(s), 0))}</td><td className="r num">{won(pay)}</td><td /></tr></tfoot>
             </table></div>
             <form className="form" key={butlers.length} style={{ marginTop: 14, gridTemplateColumns: "minmax(0,1fr) auto" }}
               onSubmit={(e) => { const f = form(e); run(() => addButler(String(f.get("name"))), "버틀러를 추가했습니다."); }}>
@@ -550,22 +551,24 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
             <p className="note">등급은 버틀러가 아니라 <b>참석할 때마다</b> 정합니다. 건당 기본 정산금: 스태프 {won(BUTLER_GRADES.staff.pay)} · 매니저 {won(BUTLER_GRADES.manager.pay)} · 오너 {won(BUTLER_GRADES.owner.pay)}. 스페셜 차지는 오너가 기본 정산금 외에 추가로 지급하는 돈으로, 기록마다 따로 입력합니다.</p>
           </div>
           {(() => {
-            // 오너 등급 참석의 기본 정산금 합계를 이강 49 : 최소연 51로 나눈다 (누가 참석했는지와 무관, 스페셜 차지는 제외)
-            // 두 대표를 한 예약에 각각 배정해도 그 예약은 한 번만 센다
-            // 확정 예약만, 예식일이 속한 달 기준 (취소된 예약·예식일을 옮기기 전 날짜로 남은 기록은 빼거나 예식 달로 센다)
-            const { count: ownerMonth, pool: poolM } = ownerPool(shiftsForSettlement(shifts, reservations, month)), { count: ownerAll, pool: poolA } = ownerPool(shiftsForSettlement(shifts, reservations));
-            const m = splitOwnerPay(poolM), t = splitOwnerPay(poolA);
+            // 오너 정산 (2026-12-07 루리님 결정): 대표마다 본인이 오너로 직접 나간(배정된) 예식의 기본 정산금만 받는다.
+            // 확정 예약만, 예식일이 속한 달 기준. 스태프·매니저에게 떼주기로 한 돈은 그 오너 몫에서 뺀다.
+            const sM = shiftsForSettlement(shifts, reservations, month), sA = shiftsForSettlement(shifts, reservations);
+            const eM = ownerEarnings(sM, bName), eA = ownerEarnings(sA, bName);
+            const gM = ownerGiftsBy(sM), gA = ownerGiftsBy(sA);
+            const anyGift = OWNER_NAMES.some((n) => gM[n] || gA[n]);
             return (
-              <div className="box"><h2>오너 몫 배분 <small className="sub">이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}</small></h2>
+              <div className="box"><h2>오너 정산 <small className="sub">본인이 직접 나간 예식만</small></h2>
                 <div className="scroll"><table style={{ minWidth: 520 }}>
-                  <thead><tr><th>구분</th><th className="r">{Number(mm)}월</th><th className="r">전체 기간</th></tr></thead>
+                  <thead><tr><th>대표</th><th className="r">{Number(mm)}월</th><th className="r">전체 기간</th></tr></thead>
                   <tbody>
-                    <tr><td>오너 몫 합계 <small className="sub">오너 예약 {ownerMonth}건 · 전체 {ownerAll}건</small></td><td className="r num">{won(poolM)}</td><td className="r num">{won(poolA)}</td></tr>
-                    <tr><td><b>이강</b> <small className="sub">{OWNER_SPLIT.이강}%</small></td><td className="r num"><b>{won(m.이강)}</b></td><td className="r num"><b>{won(t.이강)}</b></td></tr>
-                    <tr><td><b>최소연</b> <small className="sub">{OWNER_SPLIT.최소연}%</small></td><td className="r num"><b>{won(m.최소연)}</b></td><td className="r num"><b>{won(t.최소연)}</b></td></tr>
+                    {OWNER_NAMES.map((n) => (
+                      <tr key={n}><td><b>{n}</b> <small className="sub">건당 {won(ownerPay(n))} · {Number(mm)}월 {eM[n].count}건 · 전체 {eA[n].count}건</small></td><td className="r num"><b>{won(eM[n].pay)}</b></td><td className="r num"><b>{won(eA[n].pay)}</b></td></tr>
+                    ))}
+                    {anyGift && OWNER_NAMES.map((n) => <tr key={`g-${n}`}><td>{n} <small className="sub">떼주는 돈 뺀 실수령 (−{won(gM[n])})</small></td><td className="r num">{won(eM[n].pay - gM[n])}</td><td className="r num">{won(eA[n].pay - gA[n])}</td></tr>)}
                   </tbody>
                 </table></div>
-                <p className="note">오너 등급 참석이 있는 예약마다 기본 정산금(1인 {won(BUTLER_GRADES.owner.pay)} × {OWNER_HEADCOUNT}명 = 건당 {won(BUTLER_GRADES.owner.pay * OWNER_HEADCOUNT)}) 을 더해 두 분이 {OWNER_SPLIT.이강}:{OWNER_SPLIT.최소연}로 나눈 금액입니다. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 실제로 누가 참석했는지와 관계없이 계산하고, 스페셜 차지(오너가 추가로 지급하는 돈)는 포함하지 않습니다. 위의 버틀러 리스트와 비용 합계는 기록한 그대로이며 이 배분으로 바뀌지 않습니다.</p>
+                <p className="note">대표마다 오너 등급으로 배정된(직접 나간) 예식의 기본 정산금을 더한 금액이에요. 오너 등급 기본 정산금은 이강 {won(ownerPay("이강"))}, 최소연 {won(ownerPay("최소연"))}입니다. 확정된 예약만 예식일이 속한 달로 세고(취소된 예약은 빠져요), 스페셜 차지는 포함하지 않습니다. 스태프·매니저에게 떼주기로 한 돈은 실수령에서 빠져요.</p>
               </div>
             );
           })()}
@@ -593,9 +596,9 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
           </div>
           <div className="box"><h2>참석·정산 내역 <small className="sub">{yy}년 {Number(mm)}월</small></h2>
             <div className="scroll"><table>
-              <thead><tr><th>참석일</th><th>버틀러</th><th>예약</th><th>등급</th><th className="r">기본 정산금</th><th className="r">스페셜 차지</th><th className="r">합계</th><th>지급</th><th>실제 입금일</th><th /></tr></thead>
+              <thead><tr><th>참석일</th><th>버틀러</th><th>예약</th><th>등급</th><th className="r">기본 정산금</th><th className="r">스페셜 차지</th><th>오너가 떼주는 돈</th><th className="r">합계</th><th>지급</th><th>실제 입금일</th><th /></tr></thead>
               <tbody>
-                {ms.length === 0 && <tr><td colSpan={10} className="empty">이 달 기록이 없습니다.</td></tr>}
+                {ms.length === 0 && <tr><td colSpan={11} className="empty">이 달 기록이 없습니다.</td></tr>}
                 {ms.map((s) => {
                   const r = reservations.find((x) => x.id === s.rid);
                   return (
@@ -613,7 +616,18 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                         onBlur={(e) => { const v = toInt(e.target.value); if (v !== s.pay) run(() => updateShiftPay(s.id, v)); }} /></td>
                       <td className="r"><input className="cell num" key={`${s.id}:x${s.extra}`} inputMode="numeric" defaultValue={s.extra || ""} placeholder="0" aria-label="스페셜 차지"
                         onBlur={(e) => { const v = toInt(e.target.value); if (v !== s.extra) run(() => updateShiftExtra(s.id, v)); }} /></td>
-                      <td className="r num"><b>{won(shiftTotal(s))}</b></td>
+                      <td style={{ whiteSpace: "nowrap" }}>{s.grade === "owner" ? <small className="sub">-</small> : (
+                        <span style={{ display: "inline-flex", gap: 4 }}>
+                          <select className="cell" aria-label="떼주는 오너" value={isOwnerName(s.ownerGiftFrom) ? s.ownerGiftFrom : ""} style={{ width: "auto", padding: "5px 6px" }}
+                            onChange={(e) => { if (s.ownerGift && e.target.value) run(() => updateShiftGift(s.id, s.ownerGift, e.target.value)); else if (!e.target.value && s.ownerGift) run(() => updateShiftGift(s.id, 0, "")); else setGiftFrom((g) => ({ ...g, [s.id]: e.target.value })); }}>
+                            <option value="">없음</option>
+                            {OWNER_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+                          </select>
+                          <input className="cell num" key={`${s.id}:g${s.ownerGift}`} inputMode="numeric" defaultValue={s.ownerGift || ""} placeholder="0" aria-label="떼주는 금액" style={{ width: 84 }}
+                            onBlur={(e) => { const v = toInt(e.target.value); const from = s.ownerGiftFrom || giftFrom[s.id] || ""; if (v === s.ownerGift) return; if (v > 0 && !from) { toast("떼주는 오너를 먼저 골라 주세요."); e.target.value = s.ownerGift ? String(s.ownerGift) : ""; return; } run(() => updateShiftGift(s.id, v, from), v ? "떼주는 돈을 저장했습니다." : "떼주는 돈을 지웠습니다."); }} />
+                        </span>
+                      )}</td>
+                      <td className="r num"><b>{won(butlerPayout(s))}</b></td>
                       <td style={{ whiteSpace: "nowrap" }}>
                         <span className={`pill ${s.paid ? "good" : "warn"}`}>{s.paid ? "지급 완료" : "미지급"}</span>{" "}
                         <button type="button" className="btn" style={{ padding: "5px 10px", fontSize: 12.5 }}
@@ -626,7 +640,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                   );
                 })}
               </tbody>
-              <tfoot><tr><td colSpan={4}>합계</td><td className="r num">{won(ms.reduce((a, s) => a + s.pay, 0))}</td><td className="r num">{won(ms.reduce((a, s) => a + s.extra, 0))}</td><td className="r num">{won(pay)}</td><td colSpan={3} /></tr></tfoot>
+              <tfoot><tr><td colSpan={4}>합계</td><td className="r num">{won(ms.reduce((a, s) => a + s.pay, 0))}</td><td className="r num">{won(ms.reduce((a, s) => a + s.extra, 0))}</td><td className="num">{won(ms.reduce((a, s) => a + s.ownerGift, 0))}</td><td className="r num">{won(ms.reduce((a, s) => a + butlerPayout(s), 0))}</td><td colSpan={3} /></tr></tfoot>
             </table></div>
             <p className="note">버틀러에게 실제로 입금한 뒤 &quot;지급 완료 처리&quot; 버튼을 누르면 &quot;지급 완료&quot;로 바뀌고 오늘 날짜가 기록됩니다. 잘못 눌렀다면 &quot;지급 취소&quot;로 되돌릴 수 있습니다. 다른 날 입금했다면 실제 입금일 칸에서 날짜를 고치세요. 등급을 바꾸면 기본 정산금이 그 등급 금액으로 다시 맞춰지고, 기본 정산금이나 스페셜 차지를 고치면 합계가 바로 갱신됩니다.</p>
           </div>

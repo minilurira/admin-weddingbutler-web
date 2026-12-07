@@ -115,7 +115,7 @@ async function MySettlement() {
           <div style={label}>{m}월 말 정산 예정</div>
           <div style={big}>{won(s.month.total)}</div>
           <div style={small}>
-            오너 몫 {won(s.month.ownerShare)} ({s.month.count}건){s.month.extra ? ` + 스페셜 차지 ${won(s.month.extra)}` : ""}
+            오너 몫 {won(s.month.ownerShare)} ({s.month.count}건){s.month.gift ? ` − 떼주는 돈 ${won(s.month.gift)}` : ""}{s.month.extra ? ` + 스페셜 차지 ${won(s.month.extra)}` : ""}
             {s.month.records > 0 && <><br />{s.month.paid === s.month.records ? "모두 지급 완료" : `지급 완료 ${s.month.paid}/${s.month.records}건`}</>}
           </div>
         </Link>

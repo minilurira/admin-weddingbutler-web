@@ -6,8 +6,8 @@ import { getMessages } from "@/lib/messageActions";
 import type { MessageView } from "@/lib/messageView";
 import { formatStamp } from "@/lib/format";
 import type { AssignedView, AssignmentView } from "@/lib/assign";
-import { updateShiftGrade } from "@/lib/financeActions";
-import { BUTLER_GRADES, OWNER_HEADCOUNT, OWNER_SPLIT, ownerPool, shiftTotal, splitOwnerPay, type ButlerGrade } from "@/lib/financeCalc";
+import { updateShiftGift, updateShiftGrade } from "@/lib/financeActions";
+import { BUTLER_GRADES, OWNER_NAMES, isOwnerName, ownerGiftsBy, shiftTotal, type ButlerGrade } from "@/lib/financeCalc";
 import { deskSideOptions, won } from "@/lib/pricing";
 import { useToast } from "./ToastContext";
 import ButlerInvites from "./ButlerInvites";
@@ -15,6 +15,26 @@ import StaffRecruitShare from "./StaffRecruitShare";
 
 const GRADES = Object.keys(BUTLER_GRADES) as ButlerGrade[];
 const selectStyle: React.CSSProperties = { border: 0, background: "#F6F3F5", borderRadius: 10, padding: "9px 10px", fontSize: 13, color: "#1E1A1C", minWidth: 0 };
+
+/** 오너가 본인 몫에서 이 버틀러에게 떼주기로 한 돈: 주는 오너와 금액. 0원으로 저장하면 지운다. */
+function OwnerGiftEditor({ a, disabled, onSave }: { a: AssignedView; disabled: boolean; onSave: (amount: number, from: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(isOwnerName(a.ownerGiftFrom) ? a.ownerGiftFrom : OWNER_NAMES[0]);
+  const [amount, setAmount] = useState(a.ownerGift ? a.ownerGift.toLocaleString("ko-KR") : "");
+  const link: React.CSSProperties = { border: 0, background: "transparent", color: "#8A3F61", fontSize: 12.5, fontWeight: 700, cursor: disabled ? "default" : "pointer", padding: 0, opacity: disabled ? 0.4 : 1 };
+  if (!open) return <button type="button" disabled={disabled} style={link} onClick={() => setOpen(true)}>{a.ownerGift ? "떼주는 돈 수정" : "오너가 떼주기"}</button>;
+  return (
+    <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+      <select style={{ ...selectStyle, padding: "6px 8px" }} value={from} onChange={(e) => setFrom(e.target.value as typeof from)} aria-label="떼주는 오너">
+        {OWNER_NAMES.map((n) => <option key={n} value={n}>{n} 몫에서</option>)}
+      </select>
+      <input style={{ ...selectStyle, padding: "6px 8px", width: 90 }} inputMode="numeric" value={amount} placeholder="금액" aria-label="떼주는 금액"
+        onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, "") ? Number(e.target.value.replace(/[^0-9]/g, "")).toLocaleString("ko-KR") : "")} />
+      <button type="button" disabled={disabled} style={link} onClick={() => { onSave(Number(amount.replace(/[^0-9]/g, "")) || 0, from); setOpen(false); }}>저장</button>
+      <button type="button" style={{ ...link, color: "#8C8188" }} onClick={() => setOpen(false)}>닫기</button>
+    </span>
+  );
+}
 
 /** 버틀러 업무 배정 알림톡 상태 표시. 보낸 기록이 없으면 언제 나갈지 안내한다 (규칙은 src/lib/butlerNotice.ts). */
 function noticeStatus(notice: MessageView | undefined, hasPhone: boolean, date: string, isOwner: boolean, hasOwner: boolean): { text: string; bg: string; color: string } {
@@ -76,12 +96,11 @@ export default function ButlerAssign({ reservationId, required, cancelled, card 
   const side = sideOptions.includes(pickSide as never) ? pickSide : sideOptions[0] === "양가 통합" ? "양가 통합" : "";
   const needSide = sideOptions.length > 0 && !side;
   // 오너 등급은 버틀러 관리의 오너 배분과 같은 규칙: 이 예약 1건 = 1인 기본금 × 2명을 이강 49 : 최소연 51로 나눈다
-  const { pool } = ownerPool(assigned.map((a) => ({ rid: reservationId, grade: a.grade, pay: a.pay })));
-  const split = splitOwnerPay(pool);
-  const ownerShare = (name: string): number | null => (name === "이강" || name === "최소연" ? split[name] : null);
-  const amountOf = (a: AssignedView): number => (a.grade === "owner" ? ownerShare(a.name) ?? a.pay : a.pay) + a.extra;
-  const total = assigned.filter((a) => a.grade !== "owner").reduce((sum, a) => sum + shiftTotal(a), 0)
-    + pool + assigned.filter((a) => a.grade === "owner").reduce((sum, a) => sum + a.extra, 0);
+  // 오너가 본인 몫에서 스태프·매니저에게 떼주는 돈: 받는 버틀러에 더하고 주는 오너 몫에서 뺀다 (합계는 그대로)
+  const gifts = ownerGiftsBy(assigned);
+  // 오너는 본인이 나간 예식만 본인 기본 정산금을 받는다 (2026-12-07)
+  const amountOf = (a: AssignedView): number => (a.grade === "owner" ? a.pay - (isOwnerName(a.name) ? gifts[a.name] : 0) : a.pay + a.ownerGift) + a.extra;
+  const total = assigned.reduce((sum, a) => sum + shiftTotal(a), 0); // 떼주는 돈은 오너 몫에서 버틀러에게 옮겨 가므로 합계는 그대로
 
   return (
     <section style={card}>
@@ -126,10 +145,11 @@ export default function ButlerAssign({ reservationId, required, cancelled, card 
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#6E646A", background: "#F6F3F5", padding: "3px 9px", borderRadius: 99 }}>{a.side}</span>
               ) : null}
               <span style={{ fontSize: 13, color: "#6E646A", fontVariantNumeric: "tabular-nums" }}>
-                {won(amountOf(a))}{a.grade === "owner" && ownerShare(a.name) !== null ? ` (오너 배분 ${OWNER_SPLIT[a.name as keyof typeof OWNER_SPLIT]}%)` : ""}{a.extra ? ` (스페셜 차지 ${won(a.extra)} 포함)` : ""}
+                {won(amountOf(a))}{a.extra ? ` (스페셜 차지 ${won(a.extra)} 포함)` : ""}{a.grade !== "owner" && a.ownerGift ? ` (${a.ownerGiftFrom} 몫에서 ${won(a.ownerGift)} 포함)` : ""}{a.grade === "owner" && isOwnerName(a.name) && gifts[a.name] ? ` (떼주는 돈 ${won(gifts[a.name])} 뺌)` : ""}
               </span>
               {a.paid && <span style={{ fontSize: 11.5, fontWeight: 700, color: "#2B6A45", background: "#E3F1E8", padding: "2px 9px", borderRadius: 99 }}>지급 완료</span>}
               <span style={{ flex: 1 }} />
+              {a.grade !== "owner" && <OwnerGiftEditor a={a} disabled={busy || a.paid} onSave={(amount, from) => run(() => updateShiftGift(a.shiftId, amount, from), amount ? "떼주는 돈을 저장했습니다." : "떼주는 돈을 지웠습니다.")} />}
               <button type="button" disabled={busy || a.paid} onClick={() => { if (window.confirm(`${a.name} 님의 배정을 해제할까요? 정산 기록도 함께 지워지고, 업무 배정 알림톡을 받은 버틀러에게는 배정 취소 알림이 발송됩니다.`)) void run(() => unassignButler(a.shiftId), "배정을 해제했습니다."); }}
                 style={{ border: 0, background: "transparent", color: "#8C8188", fontSize: 12.5, cursor: a.paid ? "default" : "pointer", opacity: a.paid ? 0.4 : 1 }}>해제</button>
             </div>
@@ -160,7 +180,6 @@ export default function ButlerAssign({ reservationId, required, cancelled, card 
             </div>
           )}
           {assigned.length > 0 && <div style={{ padding: "10px 0 0", fontSize: 13, color: "#6E646A" }}>정산 예정 합계 <b style={{ color: "#B0567E" }}>{won(total)}</b></div>}
-          {pool > 0 && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#A79BA1" }}>오너 버틀러는 버틀러 관리의 오너 배분 규칙대로 이 예약 1건을 {won(pool / OWNER_HEADCOUNT)} × {OWNER_HEADCOUNT}명 = {won(pool)}으로 보고 이강 {OWNER_SPLIT.이강} : 최소연 {OWNER_SPLIT.최소연}로 나눈 금액입니다 (이강 {won(split.이강)} · 최소연 {won(split.최소연)}).</p>}
 
           {cancelled ? (
             <p style={{ margin: "12px 0 0", fontSize: 12.5, color: "#8C8188" }}>취소된 예약에는 새로 배정할 수 없습니다. 배정되어 있던 버틀러는 위에서 해제해 주세요.</p>

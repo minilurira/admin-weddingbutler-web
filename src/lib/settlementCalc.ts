@@ -1,6 +1,6 @@
 // 대표 두 분의 정산 계산 (대시보드 "내 정산"·손익관리 종소세 칸이 함께 쓴다). prisma를 가져오지 않는 순수 함수.
 import type { FinanceData } from "@/components/FinanceView";
-import { OWNER_SPLIT, cardFee, estimateIncomeTax, nextTaxMonth, ownerPool, projectedBalanceAt, shiftsForSettlement, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
+import { OWNER_SPLIT, cardFee, ownerEarnings, ownerGiftsBy, estimateIncomeTax, nextTaxMonth, projectedBalanceAt, shiftsForSettlement, shiftTotal, splitInflow, splitOwnerPay } from "@/lib/financeCalc";
 
 type Partner = keyof typeof OWNER_SPLIT;
 
@@ -43,8 +43,12 @@ export function mySettlement(data: FinanceData, me: Partner) {
   const month = data.today.slice(0, 7);
   const myIds = new Set(data.butlers.filter((b) => b.name.replace(/\s/g, "") === me).map((b) => b.id));
   const ms = shiftsForSettlement(data.shifts, data.reservations, month); // 확정 예약 중 이번 달 예식만
-  const owner = ownerPool(ms);
-  const ownerShare = splitOwnerPay(owner.pool)[me];
+  // 오너 정산: 내가 오너로 직접 나간(배정된) 예식의 기본 정산금 합계
+  const nameOf = (id: string) => data.butlers.find((b) => b.id === id)?.name ?? "";
+  const owner = ownerEarnings(ms, nameOf)[me];
+  const ownerShare = owner.pay;
+  // 내가 본인 몫에서 스태프·매니저에게 떼주기로 한 돈 (이번 달 예식)
+  const gift = ownerGiftsBy(ms)[me];
   // 스페셜 차지: 이번 달 내 참석 기록에 붙은 추가 금액
   const mine = ms.filter((s) => myIds.has(s.butlerId));
   const extra = mine.reduce((a, s) => a + s.extra, 0);
@@ -58,7 +62,7 @@ export function mySettlement(data: FinanceData, me: Partner) {
   return {
     me,
     ratio: OWNER_SPLIT[me],
-    month: { month, count: owner.count, ownerShare, extra, total: ownerShare + extra, records: mine.length, paid },
+    month: { month, count: owner.count, ownerShare, gift, extra, total: ownerShare - gift + extra, records: mine.length, paid },
     may: { ...tax, balance, afterTax, share: myMay },
   };
 }
