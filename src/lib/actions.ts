@@ -184,7 +184,7 @@ export type CancelResult =
 // 상태를 "취소"로 바꾸고 고객에게 취소 알림톡을 보낸다. refundAmount가 0이면 결제취소 없이 예약만 취소한다.
 // 홈페이지에 결제 완료 기록이 없으면(수동 등록 건 등) needsNoPaymentConfirm으로 알려 주고,
 // 운영자가 다시 확인하면 skipPayment로 결제취소 없이 예약만 취소한다.
-export async function cancelReservation(id: string, reason: string, skipPayment = false, refundAmount?: number): Promise<CancelResult> {
+export async function cancelReservation(id: string, reason: string, skipPayment = false, refundAmount?: number, external = false): Promise<CancelResult> {
   await requireSession();
   const trimmed = reason.trim();
   if (!trimmed) return { ok: false, needsNoPaymentConfirm: false, message: "취소 사유를 입력해 주세요." };
@@ -194,10 +194,20 @@ export async function cancelReservation(id: string, reason: string, skipPayment 
   if (isPast(existing)) return { ok: false, needsNoPaymentConfirm: false, message: PAST_MESSAGE };
 
   const wanted = refundAmount === undefined ? existing.paidAmount : Math.max(0, Math.floor(refundAmount));
+  if (external && wanted <= 0) return { ok: false, needsNoPaymentConfirm: false, message: "이니시스에서 환불한 금액을 입력해 주세요." };
   if (!(await claimCancel(id))) return { ok: false, needsNoPaymentConfirm: false, message: "이 예약의 취소가 이미 진행 중입니다. 잠시 후 새로고침해 주세요." };
   let refunded = 0;
   let paymentCancelled = false;
-  if (!skipPayment && wanted > 0) {
+  if (external) {
+    // 이니시스에서 이미 환불한 건. 홈페이지에 결제 기록이 없어도 내역은 남긴다.
+    const result = await requestPaymentCancel(id, trimmed, { amount: wanted, requester: "ADMIN", external: true });
+    if (result.state === "error") {
+      await releaseCancel(id);
+      return { ok: false, needsNoPaymentConfirm: false, message: result.message };
+    }
+    refunded = wanted;
+    paymentCancelled = true;
+  } else if (!skipPayment && wanted > 0) {
     const result = await requestPaymentCancel(id, trimmed, { amount: wanted, requester: "ADMIN" });
     if (result.state !== "cancelled") await releaseCancel(id);
     if (result.state === "error") return { ok: false, needsNoPaymentConfirm: false, message: result.message };
@@ -206,11 +216,11 @@ export async function cancelReservation(id: string, reason: string, skipPayment 
     paymentCancelled = true;
   }
 
-  const { alimtalk } = await finishCancel(existing, { reason: trimmed, refundAmount: refunded, paymentCancelled, by: "admin" });
+  const { alimtalk } = await finishCancel(existing, { reason: trimmed, refundAmount: refunded, paymentCancelled, external, by: "admin" });
   revalidateAll();
   return {
     ok: true,
-    message: `${paymentCancelled ? `예약을 취소하고 이니시스에 ${won(refunded)} 결제취소를 요청했습니다.` : "예약을 취소했습니다."} (취소 알림톡 ${alimtalk})`,
+    message: `${external ? `예약을 취소하고 환불 ${won(refunded)}을 기록했습니다.` : paymentCancelled ? `예약을 취소하고 이니시스에 ${won(refunded)} 결제취소를 요청했습니다.` : "예약을 취소했습니다."} (취소 알림톡 ${alimtalk})`,
   };
 }
 

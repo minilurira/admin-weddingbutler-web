@@ -121,6 +121,7 @@ export default function ReservationDetail({
   const [customReason, setCustomReason] = useState("");
   const [noPaymentMessage, setNoPaymentMessage] = useState<string | null>(null);
   const [refundDraft, setRefundDraft] = useState("");
+  const [externalRefund, setExternalRefund] = useState(false);
   const [draft, setDraft] = useState<typeof fields | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkAmount, setLinkAmount] = useState("");
@@ -274,6 +275,7 @@ export default function ReservationDetail({
     setReasonType("고객요청");
     setCustomReason("");
     setNoPaymentMessage(null);
+    setExternalRefund(false);
     setRefundDraft(String(refundQuote(reservation.confirm.date, reservation.paidAmount).amount));
     setCancelOpen(true);
   }
@@ -282,7 +284,7 @@ export default function ReservationDetail({
     if (!cancelReason) { showToast("취소 사유를 입력해 주세요."); return; }
     if (refundAmount > reservation.paidAmount) { showToast(`환불 금액은 결제금액(${won(reservation.paidAmount)})을 넘을 수 없습니다.`); return; }
     startTransition(async () => {
-      const res = await cancelReservation(reservation.id, cancelReason, skipPayment, refundAmount);
+      const res = await cancelReservation(reservation.id, cancelReason, skipPayment, refundAmount, externalRefund);
       if (res.ok) {
         setCancelOpen(false);
         showToast(res.message);
@@ -755,6 +757,11 @@ export default function ReservationDetail({
               결제 {won(reservation.paidAmount)} · 약관 기준 {quote.label} {won(quote.amount)}. 재배정·회사 사정·천재지변 등은 전액으로 고쳐 주세요. 0원이면 결제취소 없이 예약만 취소합니다.
             </p>
 
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, marginBottom: 18 }}>
+              <input type="checkbox" checked={externalRefund} onChange={(e) => setExternalRefund(e.target.checked)} />
+              이니시스에서 이미 환불함 (환불 요청 없이 내역만 반영)
+            </label>
+
             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#6E646A", marginBottom: 8 }}>취소 사유</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13.5 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -790,7 +797,7 @@ export default function ReservationDetail({
                 onClick={() => onCancelSubmit(Boolean(noPaymentMessage))}
                 style={{ flex: 1.4, height: 46, border: 0, borderRadius: 12, background: "#B04A4A", color: "#fff", fontSize: 14, fontWeight: 700, opacity: isPending || !cancelReason ? 0.6 : 1 }}
               >
-                {isPending ? "처리 중…" : noPaymentMessage || refundAmount === 0 ? "예약만 취소" : `취소하고 ${won(refundAmount)} 환불`}
+                {isPending ? "처리 중…" : externalRefund ? "취소 내역 반영" : noPaymentMessage || refundAmount === 0 ? "예약만 취소" : `취소하고 ${won(refundAmount)} 환불`}
               </button>
             </div>
           </div>

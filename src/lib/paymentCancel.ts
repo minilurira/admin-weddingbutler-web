@@ -16,11 +16,13 @@ export interface PaymentCancelOptions {
   amount?: number;
   /** 포트원에 남는 취소 요청자 */
   requester?: "ADMIN" | "CUSTOMER";
+  /** PG 관리자에서 이미 환불함: 환불 요청 없이 홈페이지 결제 상태만 취소로 바꾼다 */
+  external?: boolean;
 }
 
 // 어드민에서 보낸 결제 링크(포트원 V1)로 받은 결제가 있으면 그것부터 환불하고, 모자란 몫만 홈페이지 결제에서 환불한다.
 export async function requestPaymentCancel(bookingNo: string, reason: string, opts: PaymentCancelOptions = {}): Promise<PaymentCancelResult> {
-  if (!(await hasLinkPayments(bookingNo))) return requestHomepageCancel(bookingNo, reason, opts);
+  if (opts.external || !(await hasLinkPayments(bookingNo))) return requestHomepageCancel(bookingNo, reason, opts);
 
   const link = await refundLinkPayments(bookingNo, opts.amount ?? Number.MAX_SAFE_INTEGER, reason);
   // 일부라도 환불됐으면 되돌릴 수 없으니 취소를 진행하고, 실제 환불 금액만 남긴다
@@ -43,7 +45,7 @@ async function requestHomepageCancel(bookingNo: string, reason: string, opts: Pa
     res = await fetch(`${homepageUrl()}/api/reservations/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ bookingNo, reason, amount: opts.amount, requester: opts.requester }),
+      body: JSON.stringify({ bookingNo, reason, amount: opts.amount, requester: opts.requester, external: opts.external }),
       cache: "no-store",
     });
   } catch (err) {
