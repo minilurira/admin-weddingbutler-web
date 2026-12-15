@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { logError } from "@/lib/errorLog";
+import { encryptField, revealField, tryDecryptField } from "@/lib/fieldCrypto";
 import { formatStamp } from "@/lib/format";
 import { cancelCashReceipt, issueCashReceipt, PortOneV2Error, type CashReceiptKind, type IdentityType } from "@/lib/portoneV2";
 import { won } from "@/lib/pricing";
@@ -69,7 +70,7 @@ export async function listCashReceipts(reservationId: string): Promise<CashRecei
     await ensureTable();
     const rows = await prisma.$queryRaw<DbRow[]>`SELECT * FROM "CashReceipt" WHERE "reservationId" = ${reservationId} ORDER BY "createdAt" DESC`;
     return rows.map((r) => ({
-      id: r.id, amount: r.amount, kind: r.kind, identityType: r.identityType, identityMasked: maskIdentity(r.identityNumber),
+      id: r.id, amount: r.amount, kind: r.kind, identityType: r.identityType, identityMasked: maskIdentity(revealField(r.identityNumber, `CashReceipt ${r.id} identityNumber`)),
       status: r.status as CashReceiptRow["status"], issueNumber: r.issueNumber, url: r.url, detail: r.detail, createdLabel: formatStamp(r.createdAt),
     }));
   } catch (err) {
@@ -108,10 +109,15 @@ function validate(i: ReceiveInput): string | null {
 }
 
 async function issueRow(row: { id: string; paymentId: string; amount: number; kind: string; identityType: string; identityNumber: string }, orderName: string, customerName: string): Promise<CashResult> {
+  const identityNumber = tryDecryptField(row.identityNumber);
+  if (identityNumber === null) {
+    logError(`[cashReceipt] cannot decrypt identityNumber of ${row.id} — FIELD_ENCRYPTION_KEY missing or changed.`);
+    return { ok: false, message: "저장된 현금영수증 번호를 읽을 수 없습니다(암호 키 확인 필요). 현금 기록은 그대로 있습니다." };
+  }
   try {
     const r = await issueCashReceipt({
       paymentId: row.paymentId, orderName, amount: row.amount, kind: row.kind as CashReceiptKind,
-      identityNumber: row.identityNumber.replace(/[^0-9]/g, ""), identityType: row.identityType as IdentityType, customerName, paidAt: new Date(),
+      identityNumber: identityNumber.replace(/[^0-9]/g, ""), identityType: row.identityType as IdentityType, customerName, paidAt: new Date(),
     });
     await prisma.$executeRaw`UPDATE "CashReceipt" SET "status" = 'issued', "issueNumber" = ${r.issueNumber}, "url" = ${r.url}, "detail" = '' WHERE "id" = ${row.id}`;
     return { ok: true, message: `현금영수증을 발급했습니다 (${won(row.amount)}).` };
@@ -133,7 +139,7 @@ export async function receiveCash(reservationId: string, i: ReceiveInput): Promi
   const paymentId = `cash-${reservationId.slice(-8)}-${Date.now().toString(36)}`;
   const number = i.issue ? i.identityNumber.replace(/[^0-9]/g, "") : "";
   const row = { id, paymentId, amount: i.amount, kind: i.issue ? i.kind : "", identityType: i.issue ? i.identityType : "", identityNumber: number };
-  await prisma.$executeRaw`INSERT INTO "CashReceipt" ("id","reservationId","paymentId","amount","kind","identityType","identityNumber","status") VALUES (${id}, ${reservationId}, ${paymentId}, ${i.amount}, ${row.kind}, ${row.identityType}, ${number}, ${i.issue ? "failed" : "none"})`;
+  await prisma.$executeRaw`INSERT INTO "CashReceipt" ("id","reservationId","paymentId","amount","kind","identityType","identityNumber","status") VALUES (${id}, ${reservationId}, ${paymentId}, ${i.amount}, ${row.kind}, ${row.identityType}, ${encryptField(number)}, ${i.issue ? "failed" : "none"})`;
   await prisma.reservation.update({ where: { id: reservationId }, data: { paidAmount: { increment: i.amount } } });
   await prisma.note.create({ data: { reservationId, text: `현금 수령 · ${won(i.amount)} · ${formatStamp(new Date())}${i.issue ? "" : " · 현금영수증 미발급"}` } });
   if (!i.issue) return { ok: true, message: `현금 ${won(i.amount)}을 기록했습니다.` };

@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { encryptField } from "@/lib/fieldCrypto";
 import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
@@ -158,7 +159,7 @@ export async function saveButlerAccount(id: string, input: { bankName: string; a
   if (accountNumber && !/^[0-9-]{6,30}$/.test(accountNumber)) throw new Error("계좌번호는 숫자와 하이픈(-)만 6~30자로 입력해 주세요.");
   await prisma.butler.update({
     where: { id },
-    data: { bankName: String(input.bankName ?? "").trim().slice(0, 20), accountNumber, accountHolder: String(input.accountHolder ?? "").trim().slice(0, 30) },
+    data: { bankName: String(input.bankName ?? "").trim().slice(0, 20), accountNumber: encryptField(accountNumber), accountHolder: String(input.accountHolder ?? "").trim().slice(0, 30) },
   });
   done();
 }

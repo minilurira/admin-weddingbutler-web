@@ -2,7 +2,7 @@ import type { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { recordLogin } from "@/lib/loginLog";
+import { clientIp, isLoginLocked, recordLogin } from "@/lib/loginLog";
 
 export const authOptions: AuthOptions = {
   session: { strategy: "jwt" },
@@ -16,6 +16,8 @@ export const authOptions: AuthOptions = {
       },
       async authorize(credentials, req) {
         if (!credentials?.username || !credentials?.password) return null;
+        // 잠긴 동안은 비밀번호를 확인하지 않는다(맞혀도 못 들어온다). 화면에는 "locked"로 알린다.
+        if (await isLoginLocked(credentials.username, clientIp(req?.headers))) throw new Error("locked");
         const user = await prisma.adminUser.findUnique({ where: { username: credentials.username } });
         const valid = user ? await bcrypt.compare(credentials.password, user.passwordHash) : false;
         await recordLogin(credentials.username, valid, req?.headers);

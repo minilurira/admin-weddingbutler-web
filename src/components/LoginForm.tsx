@@ -30,7 +30,9 @@ export default function LoginForm() {
     const res = await signIn("credentials", { username, password, redirect: false });
     setLoading(false);
     if (res?.error) {
-      setError("아이디 또는 비밀번호가 올바르지 않습니다.");
+      setError(res.error === "locked"
+        ? "비밀번호를 여러 번 틀려 15분 동안 로그인이 잠겼습니다. 잠시 후 다시 시도하거나 비밀번호 찾기로 재설정해 주세요."
+        : "아이디 또는 비밀번호가 올바르지 않습니다.");
       return;
     }
     router.push("/dashboard");

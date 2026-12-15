@@ -515,7 +515,7 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                         {editAcct === b.id ? (
                           <form style={{ display: "flex", gap: 6, flexWrap: "wrap" }} onSubmit={(e) => { const f = form(e); setEditAcct(""); run(() => saveButlerAccount(b.id, { bankName: String(f.get("bank")), accountNumber: String(f.get("acct")), accountHolder: String(f.get("holder")) }), "계좌를 저장했습니다."); }}>
                             <input name="bank" defaultValue={b.bankName} placeholder="은행" aria-label="은행" style={{ width: 80 }} />
-                            <input name="acct" defaultValue={b.accountNumber} placeholder="계좌번호" aria-label="계좌번호" inputMode="numeric" style={{ width: 150 }} />
+                            <input name="acct" defaultValue={b.accountNumber === "(확인 필요)" ? "" : b.accountNumber} placeholder="계좌번호" aria-label="계좌번호" inputMode="numeric" style={{ width: 150 }} />
                             <input name="holder" defaultValue={b.accountHolder} placeholder="예금주" aria-label="예금주" style={{ width: 80 }} />
                             <button className="btn" type="submit">저장</button>
                             <button type="button" className="del" onClick={() => setEditAcct("")}>취소</button>
