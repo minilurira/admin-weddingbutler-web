@@ -5,7 +5,7 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { encryptField } from "@/lib/fieldCrypto";
+import { encryptField, revealField } from "@/lib/fieldCrypto";
 import { ensureFinanceTables, type ReconcileResult } from "@/lib/finance";
 import { notifyReservationButlers } from "@/lib/butlerNotice";
 import { homepageUrl } from "@/lib/records";
@@ -162,6 +162,14 @@ export async function saveButlerAccount(id: string, input: { bankName: string; a
     data: { bankName: String(input.bankName ?? "").trim().slice(0, 20), accountNumber: encryptField(accountNumber), accountHolder: String(input.accountHolder ?? "").trim().slice(0, 30) },
   });
   done();
+}
+
+/** 버틀러 관리 화면에서 가린 계좌번호를 눌렀을 때 그 버틀러의 전체 계좌번호만 돌려준다(로그인 필요). */
+export async function revealButlerAccount(id: string): Promise<string> {
+  await guard();
+  const b = await prisma.butler.findUnique({ where: { id }, select: { id: true, accountNumber: true } });
+  if (!b) throw new Error("버틀러를 찾을 수 없습니다.");
+  return revealField(b.accountNumber, `Butler ${b.id} accountNumber`);
 }
 
 /** 버틀러의 휴대폰 번호(업무 배정 알림톡 수신용)를 저장한다. 숫자만 저장하고, 비워서 저장하면 지워진다. */

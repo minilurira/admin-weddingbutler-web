@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { revealField } from "@/lib/fieldCrypto";
+import { maskAccount } from "@/lib/accountMask";
 import { ensureFinanceTables, getFinanceSettings } from "@/lib/finance";
 import { reservationTotal } from "@/lib/view";
 import { cashReceivedBy } from "@/lib/cashReceipt";
@@ -55,7 +56,7 @@ export async function loadFinanceData(): Promise<FinanceData> {
       }),
     })),
     costs: costs.map((c) => ({ id: c.id, name: c.name, amount: c.amount, kind: c.kind === "monthly" ? "monthly" : "once", date: c.date, memo: c.memo, payments: parsePayments(c.payments), receipts: parseReceipts(c.receipts) })),
-    butlers: butlers.map((b) => ({ id: b.id, name: b.name, grade: b.grade, bankName: b.bankName, accountNumber: revealField(b.accountNumber, `Butler ${b.id} accountNumber`), accountHolder: b.accountHolder, phone: b.phone })),
+    butlers: butlers.map((b) => ({ id: b.id, name: b.name, grade: b.grade, bankName: b.bankName, accountNumber: maskAccount(revealField(b.accountNumber, `Butler ${b.id} accountNumber`)), /* 화면엔 가린 번호만, 전체는 누를 때 revealButlerAccount */ accountHolder: b.accountHolder, phone: b.phone })),
     shifts: shifts.map((s) => ({ id: s.id, butlerId: s.butlerId, date: s.date, rid: s.reservationId, grade: s.grade, pay: s.pay, extra: s.extra, ownerGift: s.ownerGift, ownerGiftFrom: s.ownerGiftFrom, paid: s.paid, paidDate: s.paidDate })),
   };
 }
