@@ -183,7 +183,8 @@ export const LEGACY_EVENT_OWNER_PAY = splitOwnerPay(250000);
 /**
  * 통장 잔액 예상용 비용 출금(건별): 비용의 각 지급 건(월 비용은 시작월부터 마지막 달까지 달마다, 일회성은 한 번)이 나가는 날을
  * 정하고(지급 완료면 실제 지급일, 아니면 예정일) 기준일 이후이고 keys 안의 달에 속한 건만 돌려준다.
- * today를 주면 예정일이 이미 지났는데 아직 지급하지 않은 건은 today에 나가는 것으로 본다(아직 통장에 있는 돈).
+ * today를 주면 예정일이 이미 지났는데 아직 지급하지 않은 건은 넣지 않는다. 지급 완료로 체크해야 그 지급일에 나간다
+ * (2026-12-15 루리님 결정: 실제로 나가지 않은 돈을 오늘 출금으로 빼면 통장 잔액과 안 맞음).
  */
 export function costOutflowEvents(
   costs: readonly { kind: string; name?: string; amount: number; date: string; payments: Record<string, string> }[],
@@ -205,8 +206,8 @@ export function costOutflowEvents(
     }
     for (const mk of months) {
       const paid = x.payments[mk] !== undefined;
-      let when = x.payments[mk] ?? (x.kind === "once" ? x.date : `${mk}-${x.date.slice(8)}`);
-      if (!paid && today && when < today) when = today;
+      const when = x.payments[mk] ?? (x.kind === "once" ? x.date : `${mk}-${x.date.slice(8)}`);
+      if (!paid && today && when < today) continue;
       if (when > base && keys.includes(when.slice(0, 7))) out.push({ when, amount: x.amount, kind: x.kind === "once" ? "once" : "monthly", name: x.name ?? "비용", paid });
     }
   }
@@ -264,7 +265,8 @@ export function monthKeys(from: string, to: string): string[] {
 
 /**
  * 날짜별 입출금 건. 입금 = 카드는 결제일 + 7영업일에 (카드 − 수수료), 현금은 예식일에 (미입력 잔금은 총액−카드로 예상).
- * 출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료 건은 실제 지급일에, 미지급 건은 예정일에(이미 지났으면 오늘) 나간다.
+ * 출금 = 월 비용·일회성 비용·버틀러 정산. 지급 완료 건은 실제 지급일에, 미지급 건은 예정일에 나간다.
+ * 예정일이 이미 지났는데 미지급인 건은 지급 완료로 체크하기 전까지 넣지 않는다.
  */
 export function bankEvents(d: BankInputs, feeRate: number, keys: readonly string[], base: string, today: string, butlerName: (id: string) => string = () => "버틀러"): BankEvent[] {
   const feeOf = (n: number) => cardFee(n, feeRate);
@@ -280,7 +282,8 @@ export function bankEvents(d: BankInputs, feeRate: number, keys: readonly string
   }
   for (const e of costOutflowEvents(d.costs, keys, base, today)) ev.push({ date: e.when, type: e.kind === "once" ? "one" : "mon", amount: e.amount, label: e.name, note: e.paid ? "지급 완료" : "미지급" });
   for (const x of d.shifts) {
-    const when = x.paid && x.paidDate ? x.paidDate : x.date < today ? today : x.date;
+    if (!(x.paid && x.paidDate) && x.date < today) continue; // 지난 참석일 미지급 정산은 지급 체크 전까지 제외
+    const when = x.paid && x.paidDate ? x.paidDate : x.date;
     if (when > base && keys.includes(when.slice(0, 7))) ev.push({ date: when, type: "pay", amount: shiftTotal(x), label: `${butlerName(x.butlerId)} 정산`, note: x.paid ? "지급 완료" : "미지급" });
   }
   return ev.sort((a, b) => a.date.localeCompare(b.date));
