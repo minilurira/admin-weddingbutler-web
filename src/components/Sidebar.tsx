@@ -153,7 +153,8 @@ const GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "예약", hrefs: ["/reservations", "/calendar", "/invitation-orders"] },
   { title: "예식 운영", hrefs: ["/butlers", "/records", "/messages"] },
   { title: "마케팅", hrefs: ["/ads", "/analytics"] },
-  { title: "경영·설정", hrefs: ["/finance", "/admins", "/security", "/errors"] },
+  { title: "경영·설정", hrefs: ["/finance", "/admins", "/errors"] },
+  { title: "보안관리", hrefs: ["/security"] },
 ];
 
 const byHref = new Map(navItems.map((it) => [it.href, it]));
