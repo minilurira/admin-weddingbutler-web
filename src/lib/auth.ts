@@ -2,6 +2,7 @@ import type { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { recordLogin } from "@/lib/loginLog";
 
 export const authOptions: AuthOptions = {
   session: { strategy: "jwt" },
@@ -13,12 +14,12 @@ export const authOptions: AuthOptions = {
         username: { label: "아이디", type: "text" },
         password: { label: "비밀번호", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.username || !credentials?.password) return null;
         const user = await prisma.adminUser.findUnique({ where: { username: credentials.username } });
-        if (!user) return null;
-        const valid = await bcrypt.compare(credentials.password, user.passwordHash);
-        if (!valid) return null;
+        const valid = user ? await bcrypt.compare(credentials.password, user.passwordHash) : false;
+        await recordLogin(credentials.username, valid, req?.headers);
+        if (!user || !valid) return null;
         return { id: user.id, name: user.name, email: user.username };
       },
     }),

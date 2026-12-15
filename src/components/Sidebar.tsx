@@ -97,6 +97,16 @@ const navItems = [
     ),
   },
   {
+    href: "/security",
+    label: "침입탐지",
+    icon: (
+      <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+        <path d="M10 2.6l6 2.4v4.4c0 3.8-2.5 6.6-6 8-3.5-1.4-6-4.2-6-8V5l6-2.4z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M7.4 9.8l1.9 1.9 3.4-3.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
     href: "/errors",
     label: "오류 기록",
     icon: (
@@ -143,7 +153,7 @@ const GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "예약", hrefs: ["/reservations", "/calendar", "/invitation-orders"] },
   { title: "예식 운영", hrefs: ["/butlers", "/records", "/messages"] },
   { title: "마케팅", hrefs: ["/ads", "/analytics"] },
-  { title: "경영·설정", hrefs: ["/finance", "/admins", "/errors"] },
+  { title: "경영·설정", hrefs: ["/finance", "/admins", "/security", "/errors"] },
 ];
 
 const byHref = new Map(navItems.map((it) => [it.href, it]));
