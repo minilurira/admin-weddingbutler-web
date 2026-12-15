@@ -212,7 +212,7 @@ export default function Sidebar({
                 <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, color: "#B0567E" }}>{totalCount}</span>
               )}
               {item.href === "/messages" && failedMessages > 0 && (
-                <span title="최근 7일 발송 실패" style={{ marginLeft: "auto", fontSize: 11, fontWeight: 800, color: "#fff", background: "#D9534F", borderRadius: 99, padding: "1px 7px" }}>{failedMessages}</span>
+                <span title="확인하지 않은 발송 실패 (최근 7일)" style={{ marginLeft: "auto", fontSize: 11, fontWeight: 800, color: "#fff", background: "#D9534F", borderRadius: 99, padding: "1px 7px" }}>{failedMessages}</span>
               )}
               {item.href === "/ads" && adsOff > 0 && (
                 <span title={`꺼진 광고 매체 ${adsOff}곳`} style={{ marginLeft: "auto", width: 8, height: 8, borderRadius: 99, background: "#D9534F" }} />
