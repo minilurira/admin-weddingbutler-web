@@ -10,6 +10,7 @@ import AdminShell from "@/components/AdminShell";
 import { autoBackfillConfirmedEvents } from "@/lib/googleCalendar";
 import { autoRefreshMessageResults } from "@/lib/messageResult";
 import { migrateHoldStatus } from "@/lib/statusMigration";
+import { encryptLegacyFields } from "@/lib/fieldCryptoMigrate";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   waitUntil(autoRefreshMessageResults());
   // 없앤 "협의중" 상태가 남아 있으면 신규요청으로 옮긴다 (인스턴스당 한 번)
   waitUntil(migrateHoldStatus());
+  // 암호화 전에 평문으로 저장된 계좌번호·현금영수증 번호를 암호화한다 (인스턴스당 한 번, 키가 있을 때만)
+  waitUntil(encryptLegacyFields());
 
   const [totalCount, month, badges] = await Promise.all([prisma.reservation.count(), monthPaidConfirmed(), sidebarBadges()]);
 

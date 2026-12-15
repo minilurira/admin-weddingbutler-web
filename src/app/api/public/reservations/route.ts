@@ -9,6 +9,7 @@ import { sendNewReservationKakaoWorkNotice } from "@/lib/kakaowork";
 import { logError } from "@/lib/errorLog";
 import { saveReservationSource } from "@/lib/reservationSource";
 import { saveReservationEmail } from "@/lib/reservationEmail";
+import { safeEqual } from "@/lib/safeEqual";
 export const dynamic = "force-dynamic";
 
 interface IncomingBody {
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
 
   const auth = req.headers.get("authorization") ?? "";
   const providedKey = auth.startsWith("Bearer ") ? auth.slice(7) : req.headers.get("x-api-key");
-  if (providedKey !== apiKey) return unauthorized();
+  if (!safeEqual(providedKey, apiKey)) return unauthorized();
 
   let body: IncomingBody;
   try {

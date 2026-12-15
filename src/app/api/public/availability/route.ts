@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { slotsBlockedBy } from "@/lib/calendarBlocks";
 
 import { logError } from "@/lib/errorLog";
+import { safeEqual } from "@/lib/safeEqual";
 export const dynamic = "force-dynamic";
 
 // 홈페이지 예약 화면이 같은 날 이미 잡힌 예식 시각을 알아내는 용도.
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   const auth = req.headers.get("authorization") ?? "";
   const providedKey = auth.startsWith("Bearer ") ? auth.slice(7) : req.headers.get("x-api-key");
-  if (providedKey !== apiKey) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!safeEqual(providedKey, apiKey)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const date = req.nextUrl.searchParams.get("date") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
