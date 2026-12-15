@@ -4,7 +4,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import {
-  addButler, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, alignEventOwnerPay, updateShiftExtra, updateShiftGift, updateShiftGrade, updateShiftPay,
+  addButler, revealButlerAccount, bankManageLink, syncBankNow, saveButlerAccount, saveButlerPhone, setShiftsPaid, addCost, addShift, deleteButler, deleteCost, setCostPaid, setCostsPaid, deleteShift, runReconciliation, saveIncomeTax, saveSettings, setCash, setShiftPaid, alignEventOwnerPay, updateShiftExtra, updateShiftGift, updateShiftGrade, updateShiftPay,
 } from "@/lib/financeActions";
 import type { ReconcileResult } from "@/lib/finance";
 import type { Receipt } from "@/lib/receipts";
@@ -41,6 +41,19 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
   const [sRes, setSRes] = useState(data.reservations[0]?.id ?? "");
   const [sDate, setSDate] = useState(data.reservations[0]?.date ?? data.today);
   const [editAcct, setEditAcct] = useState(""); // 계좌 입력 중인 버틀러 id
+  const [fullAcct, setFullAcct] = useState<Record<string, string>>({}); // 눌러서 전체를 본 계좌번호 (버틀러 id → 번호)
+  const [shownAcct, setShownAcct] = useState(""); // 전체 번호를 보여 주는 버틀러 id
+  async function loadAcct(id: string): Promise<string | null> {
+    if (fullAcct[id] !== undefined) return fullAcct[id];
+    try {
+      const v = await revealButlerAccount(id);
+      setFullAcct((m) => ({ ...m, [id]: v }));
+      return v;
+    } catch {
+      toast("계좌번호를 불러오지 못했습니다. 다시 시도해 주세요.");
+      return null;
+    }
+  }
   const [editPhone, setEditPhone] = useState(""); // 휴대폰 번호 입력 중인 버틀러 id
   const [delButler, setDelButler] = useState(""); // 삭제 확인 중인 버틀러 id
   const [sButler, setSButler] = useState(""); // 기록 입력에서 고른 버틀러 id (비어 있으면 첫 번째)
@@ -513,17 +526,30 @@ export default function FinanceView({ data, view = "finance", initialTab }: { da
                       </td>
                       <td>
                         {editAcct === b.id ? (
-                          <form style={{ display: "flex", gap: 6, flexWrap: "wrap" }} onSubmit={(e) => { const f = form(e); setEditAcct(""); run(() => saveButlerAccount(b.id, { bankName: String(f.get("bank")), accountNumber: String(f.get("acct")), accountHolder: String(f.get("holder")) }), "계좌를 저장했습니다."); }}>
+                          <form style={{ display: "flex", gap: 6, flexWrap: "wrap" }} onSubmit={(e) => { const f = form(e); setEditAcct(""); setShownAcct(""); setFullAcct((m) => { const n = { ...m }; delete n[b.id]; return n; }); run(() => saveButlerAccount(b.id, { bankName: String(f.get("bank")), accountNumber: String(f.get("acct")), accountHolder: String(f.get("holder")) }), "계좌를 저장했습니다."); }}>
                             <input name="bank" defaultValue={b.bankName} placeholder="은행" aria-label="은행" style={{ width: 80 }} />
-                            <input name="acct" defaultValue={b.accountNumber === "(확인 필요)" ? "" : b.accountNumber} placeholder="계좌번호" aria-label="계좌번호" inputMode="numeric" style={{ width: 150 }} />
+                            <input name="acct" defaultValue={fullAcct[b.id] === "(확인 필요)" ? "" : fullAcct[b.id] ?? ""} placeholder="계좌번호" aria-label="계좌번호" inputMode="numeric" style={{ width: 150 }} />
                             <input name="holder" defaultValue={b.accountHolder} placeholder="예금주" aria-label="예금주" style={{ width: 80 }} />
                             <button className="btn" type="submit">저장</button>
                             <button type="button" className="del" onClick={() => setEditAcct("")}>취소</button>
                           </form>
                         ) : (
                           <>
-                            {b.accountNumber ? <span className="num">{[b.bankName, b.accountNumber, b.accountHolder].filter(Boolean).join(" ")}</span> : <small className="sub">미등록</small>}{" "}
-                            <button type="button" className="del" onClick={() => setEditAcct(b.id)}>{b.accountNumber ? "수정" : "입력"}</button>
+                            {b.accountNumber ? (
+                              <button
+                                type="button"
+                                className="num"
+                                title={shownAcct === b.id ? "눌러서 가리기" : "눌러서 전체 번호 보기"}
+                                style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "inherit", cursor: "pointer", textAlign: "left" }}
+                                onClick={async () => {
+                                  if (shownAcct === b.id) return setShownAcct("");
+                                  if ((await loadAcct(b.id)) !== null) setShownAcct(b.id);
+                                }}
+                              >
+                                {[b.bankName, shownAcct === b.id ? fullAcct[b.id] ?? b.accountNumber : b.accountNumber, b.accountHolder].filter(Boolean).join(" ")}
+                              </button>
+                            ) : <small className="sub">미등록</small>}{" "}
+                            <button type="button" className="del" onClick={async () => { if (b.accountNumber && (await loadAcct(b.id)) === null) return; setEditAcct(b.id); }}>{b.accountNumber ? "수정" : "입력"}</button>
                           </>
                         )}
                       </td>
