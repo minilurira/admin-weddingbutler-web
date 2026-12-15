@@ -86,6 +86,15 @@ assert.equal(partnerOf("관리자"), null);
 const bi = { reservations: [{ date: "2026-12-20", couple: "A", card: 100000, cash: 0, total: 100000, received: 0, paidDate: "2026-11-02", links: [] }], costs: [{ kind: "once", name: "x", amount: 50000, date: "2026-12-31", payments: {} }], shifts: [] };
 assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2026-12-30"), 96480);
 assert.equal(projectedBalanceAt(bi, 3.2, "2026-12-07", "2027-05-31"), 46480);
+// 예정일이 지난 미지급 비용·정산은 넣지 않고, 지급 완료로 체크하면 그 지급일에 뺀다
+{
+  const past = { ...bi, costs: [{ kind: "once", name: "광고", amount: 30000, date: "2026-11-10", payments: {} as Record<string, string> }], shifts: [{ butlerId: "b", date: "2026-11-20", pay: 75000, extra: 0, paid: false, paidDate: "" }] };
+  assert.equal(projectedBalanceAt(past, 3.2, "2026-12-07", "2026-12-30"), 96480);
+  const paid = { ...past, costs: [{ ...past.costs[0], payments: { "2026-11": "2026-12-05" } }], shifts: [{ ...past.shifts[0], paid: true, paidDate: "2026-12-05" }] };
+  assert.equal(projectedBalanceAt(paid, 3.2, "2026-12-07", "2026-12-30"), 96480 - 30000 - 75000);
+  const future = { ...bi, shifts: [{ butlerId: "b", date: "2026-12-20", pay: 75000, extra: 0, paid: false, paidDate: "" }] };
+  assert.equal(projectedBalanceAt(future, 3.2, "2026-12-07", "2026-12-30"), 96480 - 75000);
+}
 console.log("financeCalc ok");
 
 // 정산 대상 기록: 확정 예약만, 예식일 달 기준
