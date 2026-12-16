@@ -71,6 +71,7 @@ async function findOpenLink(reservationId: string, vars: Record<string, string>,
 
 /** 다시 보낼 수 없는 이유. 보낼 수 있으면 null */
 async function blockedReason(log: { kind: string; reservationId: string; variables: string; content: string }, r: { status: string; confirmDate: string; confirmTime: string } | null): Promise<string | null> {
+  if (log.kind === "스페셜 링크") return "예약 리스트 > 새 예약 등록 > 스페셜에서 다시 보내 주세요.";
   if (!r) return "예약이 지워져 다시 보낼 수 없어요.";
   if (r.status === "취소" && log.kind !== "예약 취소") return "취소된 예약이라 다시 보낼 수 없어요.";
   const vars = parseVars(log.variables);
@@ -162,7 +163,7 @@ export async function getMessageDetail(id: string): Promise<MessageDetail> {
     detail: log.detail,
     createdAt: log.createdAt.toISOString(),
     recipient: log.recipient,
-    who: target === "butler" ? `버틀러 ${butlerName}` : target === "guest" ? `하객 ${vars["#{guest}"] ?? ""}`.trim() : target === "staff" ? "운영팀" : `${r?.customer ?? "-"} 님`,
+    who: target === "butler" ? `버틀러 ${butlerName}` : target === "guest" ? `하객 ${vars["#{guest}"] ?? ""}`.trim() : target === "staff" ? "운영팀" : `${r?.customer ?? vars["#{name}"] ?? "-"} 님`,
     text,
     reservation,
     resendBlocked: await blockedReason(log, r),

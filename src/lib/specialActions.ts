@@ -4,7 +4,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendSpecialLinkAlimtalk } from "@/lib/alimtalk";
-import { sendSms } from "@/lib/sms";
+import { sendSmsWithGroup } from "@/lib/sms";
+import { recordMessage } from "@/lib/messageLog";
 import { normalizePhone } from "@/lib/lookup";
 import { specialLinkText, specialLinkVariables } from "@/lib/specialLinkText";
 import { createOffer, ensureSpecialTables, specialUrl, stateOf, type OfferState } from "@/lib/special";
@@ -59,7 +60,23 @@ export async function sendSpecialLink(id: string, phone: string, name: string): 
   if (state !== "open" && state !== "held") return { ok: false, message: "이미 사용했거나 취소·만료된 링크는 보낼 수 없습니다." };
   const fields = { name: name.trim(), amount: o.amount, expiresAt: o.expiresAt, url: specialUrl(o.token) };
   const tag = `special link ${to.slice(-4)}`;
-  if (await sendSpecialLinkAlimtalk(to, specialLinkVariables(fields), tag, specialLinkText(fields))) return { ok: true, message: "알림톡을 보냈습니다." };
-  if (await sendSms(to, specialLinkText(fields), tag)) return { ok: true, message: "알림톡을 보내지 못해 문자로 보냈습니다." };
+  const variables = specialLinkVariables(fields);
+  const text = specialLinkText(fields);
+  const talk = await sendSpecialLinkAlimtalk(to, variables, tag, text);
+  const sms = talk.ok ? null : await sendSmsWithGroup(to, text, tag);
+  const groupId = talk.ok ? talk.groupId : sms?.groupId;
+  // 예약이 아직 없는 발송이라 reservationId는 비운다
+  await recordMessage({
+    reservationId: "",
+    kind: "스페셜 링크",
+    channel: talk.ok ? "알림톡" : "문자",
+    recipient: to,
+    variables: { ...variables, ...(groupId ? { _solapiGroupId: groupId } : {}) },
+    content: text,
+    status: talk.ok || sms?.ok ? "sent" : "failed",
+    detail: talk.ok ? "" : sms?.ok ? "알림톡을 보내지 못해 문자로 보냈습니다." : "발송하지 못했습니다.",
+  });
+  if (talk.ok) return { ok: true, message: "알림톡을 보냈습니다." };
+  if (sms?.ok) return { ok: true, message: "알림톡을 보내지 못해 문자로 보냈습니다." };
   return { ok: false, message: "발송하지 못했습니다. 링크를 복사해 직접 보내 주세요." };
 }

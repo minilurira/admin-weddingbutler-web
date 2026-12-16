@@ -60,6 +60,7 @@ export async function listMessages(f: MessageFilter): Promise<{ rows: MessageRow
       target === "butler" ? `버틀러 ${butlerMap.get(vars._butlerId ?? "") ?? "(이름 없음)"}`
       : target === "guest" ? `하객 ${vars["#{guest}"] ?? ""}`.trim()
       : target === "staff" ? "운영팀"
+      : l.kind === "스페셜 링크" ? `${vars["#{name}"] ?? "고객"} 님`
       : `${r?.customer ?? "(삭제된 예약)"} 님`;
     const date = r?.confirmDate ? `${Number(r.confirmDate.slice(5, 7))}.${Number(r.confirmDate.slice(8, 10))} 예식` : "";
     return {
@@ -73,7 +74,7 @@ export async function listMessages(f: MessageFilter): Promise<{ rows: MessageRow
       who,
       recipient: l.recipient,
       reservationId: l.reservationId,
-      reservationLine: [l.reservationId, r?.couple || r?.customer, date, r?.confirmVenue].filter(Boolean).join(" · "),
+      reservationLine: [l.reservationId, r?.couple || r?.customer, date, r?.confirmVenue, vars["#{amount}"] && l.kind === "스페셜 링크" ? `예약 전 · ${vars["#{amount}"]}` : ""].filter(Boolean).join(" · "),
     };
   });
 

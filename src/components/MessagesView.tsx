@@ -175,7 +175,7 @@ function DetailPanel({ id, mobile, onClose }: { id: string; mobile: boolean; onC
                 <Row label="버틀러">{d.reservation.butlers}</Row>
               </div>
             ) : (
-              <div style={{ fontSize: 13, color: "#8C8188" }}>예약을 찾지 못했어요(삭제된 예약).</div>
+              <div style={{ fontSize: 13, color: "#8C8188" }}>{d.kind === "스페셜 링크" ? "아직 예약이 없는 고객에게 보낸 링크예요." : "예약을 찾지 못했어요(삭제된 예약)."}</div>
             )}
           </div>
           <div style={card}>
