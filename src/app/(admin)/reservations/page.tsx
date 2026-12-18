@@ -1,5 +1,6 @@
 import { adminPreviewUrl } from "@/lib/records";
 import { ensureGuestbookTables, parsePhotos } from "@/lib/guestbook";
+import { ensureReviewTables } from "@/lib/reviews";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { toRow } from "@/lib/view";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 function buildDetail(r: NonNullable<Awaited<ReturnType<typeof loadReservation>>>, cashReceipts: DetailReservation["cashReceipts"], source: string, guestbook: DetailReservation["guestbook"], email: string): DetailReservation {
   return {
     guestbook,
+    review: null,
     id: r.id,
     customer: r.customer,
     couple: r.couple,
@@ -84,6 +86,18 @@ async function guestbookSummary(reservationId: string): Promise<DetailReservatio
     const g = await prisma.guestbook.findUnique({ where: { reservationId }, include: { _count: { select: { entries: true } } } });
     if (!g) return null;
     return { count: g._count.entries, photos: parsePhotos(g.photos).length, setupNoticed: Boolean(g.setupNoticeAt), thanksSent: Boolean(g.thanksSentAt) };
+  } catch {
+    return null;
+  }
+}
+
+/** 예약 상세의 고객 후기 카드 요약. 후기가 없거나 표를 못 만들었으면 null */
+async function reviewSummary(reservationId: string): Promise<DetailReservation["review"]> {
+  try {
+    await ensureReviewTables();
+    const rv = await prisma.review.findUnique({ where: { reservationId } });
+    if (!rv) return null;
+    return { rating: rv.rating, side: rv.side, body: rv.body, consent: Boolean(rv.consentAt), published: Boolean(rv.publishedAt) };
   } catch {
     return null;
   }
@@ -236,7 +250,7 @@ export default async function ReservationsPage({
       {selected && (
         <ReservationDetail
           key={selected.id}
-          reservation={buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id), await guestbookSummary(selected.id), await getReservationEmail(selected.id))}
+          reservation={{ ...buildDetail(selected, await listCashReceipts(selected.id), await getReservationSource(selected.id), await guestbookSummary(selected.id), await getReservationEmail(selected.id)), review: await reviewSummary(selected.id) }}
           backHref={`/reservations?${listParams.toString()}`}
           className={explicitlyOpened ? undefined : "wb-detail-pane-closed"}
         />

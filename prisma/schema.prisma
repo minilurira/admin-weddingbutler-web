@@ -70,6 +70,7 @@ model Reservation {
   notes        Note[]
   recordLink   RecordLink?
   guestbook    Guestbook?
+  review       Review?
   paymentLinks PaymentLink[]
 
   createdAt DateTime @default(now())
@@ -346,6 +347,25 @@ model BankTxn {
   createdAt     DateTime @default(now())
 
   @@index([date])
+}
+
+// 고객 후기 (예약 1건당 1개). 축의 기록 주소의 "후기" 메뉴에서 신랑신부가 쓴다. 표는 src/lib/reviews.ts 가 처음 쓸 때 만든다.
+// side: "신랑" | "신부". consentAt: 홈페이지 소개 동의 시각(없으면 소개 불가).
+// publishedAt: 어드민이 홈페이지 메인 후기에 올린 시각. 올린 뒤에는 고객이 고칠 수 없다.
+// displayName·tag: 홈페이지에 보일 이름("김○○")과 꼬리표("스탠다드 · 수원"). 비면 예약 정보로 자동.
+model Review {
+  id            String      @id @default(cuid())
+  reservationId String      @unique
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  rating        Int
+  side          String      @default("")
+  body          String
+  consentAt     DateTime?
+  publishedAt   DateTime?
+  displayName   String      @default("")
+  tag           String      @default("")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 }
 
 // QR 방명록 + 감사 인사 페이지 (예약 1건당 1개). 표는 src/lib/guestbook.ts 가 처음 쓸 때 만든다.
