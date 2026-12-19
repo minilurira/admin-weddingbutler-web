@@ -159,8 +159,8 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
           <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 260px" }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <a href={p.urls.tablet} target="_blank" rel="noopener noreferrer" style={{ ...outlineBtn, background: "#F9EFF4" }}>태블릿 화면 열기</a>
-              <a href={p.urls.tabletLandscape} target="_blank" rel="noopener noreferrer" download style={outlineBtn}>태블릿 이미지 (가로)</a>
-              <a href={p.urls.tabletPortrait} target="_blank" rel="noopener noreferrer" download style={outlineBtn}>태블릿 이미지 (세로)</a>
+              <a href={p.urls.tabletLandscape} target="_blank" rel="noopener noreferrer" style={outlineBtn}>태블릿 이미지 보기 (가로)</a>
+              <a href={p.urls.tabletPortrait} target="_blank" rel="noopener noreferrer" style={outlineBtn}>태블릿 이미지 보기 (세로)</a>
               <a href={p.qr} download={`방명록QR_${p.reservation.id}.png`} style={outlineBtn}>QR만 저장</a>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5, color: "#6E646A" }}>
@@ -168,7 +168,7 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
               <button type="button" onClick={() => copy(p.urls.guest)} style={{ ...outlineBtn, height: 30, fontSize: 12 }}>복사</button>
             </div>
             <div style={{ fontSize: 12, color: "#8C8188", lineHeight: 1.6 }}>
-              태블릿 화면은 예식 동안 화면이 꺼지지 않게 해 두고, 방명록 수가 30초마다 바뀌어요. 이미지는 사진을 올린 뒤에 받아야 사진이 들어가요.
+              태블릿 화면은 예식 동안 화면이 꺼지지 않게 해 두고, 방명록 수가 30초마다 바뀌어요. 이미지는 새 탭에서 보이고, 그 화면의 [이미지로 저장]으로 받을 수 있어요. 사진을 올리지 않으면 예시 사진이 나와요.
             </div>
           </div>
         </div>
@@ -197,7 +197,7 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
       <section style={card}>
         <h2 style={h2}>감사 인사 페이지</h2>
         <p style={sub}>하객이 알림톡 버튼을 누르면 열리는 화면이에요. 신랑신부가 올린 내용이 여기에도 보여요. 관리자는 보낸 뒤에도 고칠 수 있어요.</p>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: "#6E646A", marginBottom: 8 }}>사진 (최대 {MAX_PHOTOS}장, 첫 장이 대표 사진 · 태블릿 화면에도 쓰여요)</div>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: "#6E646A", marginBottom: 8 }}>사진 (최대 {MAX_PHOTOS}장, 첫 장이 대표 사진 · 태블릿 화면에도 쓰여요, 없으면 태블릿은 예시 사진)</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
           {photos.map((ph, i) => (
             <div key={ph.path} style={{ width: 96 }}>
