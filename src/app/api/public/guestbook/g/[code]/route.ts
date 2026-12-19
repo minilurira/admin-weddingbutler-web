@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRecordApiKey } from "@/lib/publicApi";
 import { prisma } from "@/lib/prisma";
 import {
-  CONSENT_VERSION, GUEST_MESSAGE_MAX, cleanText, digitsOnly, findByCode, hashIp, newEntryToken, publicInfo, validPhone, writeState,
+  CONSENT_VERSION, GUEST_MESSAGE_MAX, GUEST_PHOTO_MAX, parseGuestPhotos, cleanText, digitsOnly, findByCode, hashIp, newEntryToken, publicInfo, validPhone, writeState,
 } from "@/lib/guestbook";
 
 export const dynamic = "force-dynamic";
@@ -62,14 +62,20 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
     consentVersion: CONSENT_VERSION,
   };
   const existing = phone ? await prisma.guestbookEntry.findFirst({ where: { guestbookId: g.id, phone }, orderBy: { createdAt: "desc" } }) : null;
+  let token: string;
+  let photoCount = 0;
   if (existing) {
+    token = existing.token;
+    photoCount = parseGuestPhotos(existing.photos).length;
     await prisma.guestbookEntry.update({
       where: { id: existing.id },
       // 이미 받은 동의는 유지하고(철회는 따로), 새로 체크한 동의만 더한다
       data: { ...data, privacyConsentAt: existing.privacyConsentAt ?? data.privacyConsentAt, marketingConsentAt: existing.marketingConsentAt ?? data.marketingConsentAt },
     });
   } else {
-    await prisma.guestbookEntry.create({ data: { ...data, guestbookId: g.id, token: newEntryToken() } });
+    token = newEntryToken();
+    await prisma.guestbookEntry.create({ data: { ...data, guestbookId: g.id, token } });
   }
-  return NextResponse.json({ ok: true, name });
+  // token: 이어서 예식 사진을 올릴 때 쓴다 (하객 본인의 감사 페이지 주소와 같은 값)
+  return NextResponse.json({ ok: true, name, token, photoCount, photoMax: GUEST_PHOTO_MAX });
 }

@@ -4,7 +4,7 @@ import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { MESSAGE_MAX, cleanPhotoPaths, cleanText, createPhotoUploads, ensureGuestbookTables, getOrCreateGuestbook, parsePhotos, removePhotos } from "@/lib/guestbook";
+import { MESSAGE_MAX, cleanPhotoPaths, parseGuestPhotos, cleanText, createPhotoUploads, ensureGuestbookTables, getOrCreateGuestbook, parsePhotos, removePhotos } from "@/lib/guestbook";
 import { sendGuestThanks, sendSetupNotice } from "@/lib/guestbookSend";
 
 async function requireSession() {
@@ -64,6 +64,7 @@ export async function deleteGuestEntry(entryId: string) {
   await requireSession();
   await ensureGuestbookTables();
   const e = await prisma.guestbookEntry.delete({ where: { id: entryId }, include: { guestbook: { select: { reservationId: true } } } });
+  await removePhotos(parseGuestPhotos(e.photos).map((p) => p.path));
   revalidate(e.guestbook.reservationId);
   return { message: "방명록 한 줄을 지웠습니다." };
 }
@@ -79,4 +80,17 @@ export async function revokeMarketing(entryId: string) {
   });
   revalidate(e.guestbook.reservationId);
   return { message: "마케팅 수신 동의를 철회 처리했습니다." };
+}
+
+/** 하객이 올린 예식 사진 한 장 지우기 (이상한 사진 정리) */
+export async function deleteGuestPhoto(entryId: string, path: string) {
+  await requireSession();
+  await ensureGuestbookTables();
+  const e = await prisma.guestbookEntry.findUniqueOrThrow({ where: { id: entryId }, include: { guestbook: { select: { reservationId: true } } } });
+  const photos = parseGuestPhotos(e.photos);
+  if (!photos.some((p) => p.path === path)) return { message: "이미 지워진 사진이에요." };
+  await prisma.guestbookEntry.update({ where: { id: entryId }, data: { photos: JSON.stringify(photos.filter((p) => p.path !== path)) } });
+  await removePhotos([path]);
+  revalidate(e.guestbook.reservationId);
+  return { message: "사진을 지웠습니다." };
 }

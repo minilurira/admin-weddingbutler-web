@@ -8,9 +8,12 @@ import { customerUrl, homepageUrl } from "@/lib/records";
 // 감사 인사 화면(/t/<entry token 또는 code>)은 홈페이지에 있고, /api/public/guestbook/* 로 읽고 쓴다.
 
 /** 동의 문구가 바뀌면 올린다 (하객이 동의한 문구 버전을 줄마다 남긴다) */
-export const CONSENT_VERSION = "2026-12-06b"; // b: 개인정보 동의 [필수]로 변경
+export const CONSENT_VERSION = "2026-12-19"; // 2026-12-19: 수집 항목에 하객이 올린 사진(선택) 추가 (2026-12-06b: 개인정보 동의 [필수])
 /** 마케팅 동의가 없는 번호는 예식 30일 뒤 지운다 */
 export const PHONE_RETENTION_DAYS = 30;
+/** 하객이 올린 예식 사진: 한 사람 5장까지, 예식 180일 뒤 삭제 (루리 승인 2026-12-19) */
+export const GUEST_PHOTO_MAX = 5;
+export const GUEST_PHOTO_RETENTION_DAYS = 180;
 /** 감사 인사 페이지는 예식 180일 뒤 닫는다 */
 export const THANKS_PAGE_DAYS = 180;
 export const MAX_PHOTOS = 5;
@@ -87,11 +90,13 @@ const DDL = [
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`,
   `CREATE INDEX IF NOT EXISTS "GuestbookThanksOrder_guestbookId_createdAt_idx" ON "GuestbookThanksOrder"("guestbookId", "createdAt")`,
+  `ALTER TABLE "GuestbookEntry" ADD COLUMN IF NOT EXISTS "photos" TEXT NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE "Guestbook" ADD COLUMN IF NOT EXISTS "guestPhotosPurgedAt" TIMESTAMP(3)`,
 ];
 
 let ready: Promise<void> | null = null;
 
-/** Guestbook·GuestbookEntry·GuestbookAccess·GuestbookThanksOrder 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access, 20261206150000_guestbook_thanks_order 와 같은 문장) */
+/** Guestbook·GuestbookEntry·GuestbookAccess·GuestbookThanksOrder 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access, 20261206150000_guestbook_thanks_order, 20261219100000_guestbook_guest_photos 와 같은 문장) */
 export function ensureGuestbookTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {
@@ -318,6 +323,67 @@ export async function removePhotos(paths: string[]) {
   } catch (e) {
     console.error("[guestbook] photo remove failed", e);
   }
+}
+
+// ---------- 하객이 올린 예식 사진 ----------
+
+const GUEST_PHOTO_PATH = /^gp\/[a-z0-9]{20,40}\/[a-f0-9]{24}\.(jpg|png|webp)$/;
+
+export function parseGuestPhotos(raw: string | null | undefined): Photo[] {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((p) => p && typeof p.path === "string" && GUEST_PHOTO_PATH.test(p.path)).slice(0, GUEST_PHOTO_MAX).map((p) => ({ path: p.path }));
+  } catch {
+    return [];
+  }
+}
+
+/** 이 방명록의 하객 사진 폴더 안 경로만 받는다 */
+export function cleanGuestPhotoPaths(guestbookId: string, paths: unknown): string[] {
+  if (!Array.isArray(paths)) return [];
+  const prefix = `gp/${guestbookId.toLowerCase()}/`;
+  return Array.from(new Set(paths.filter((p): p is string => typeof p === "string" && GUEST_PHOTO_PATH.test(p) && p.startsWith(prefix))));
+}
+
+export async function createGuestPhotoUploads(guestbookId: string, files: { type: string; size: number }[], room: number) {
+  return createUploadsIn(`gp/${guestbookId.toLowerCase()}`, files, room);
+}
+
+/** 폴더 안 파일을 모두 지운다 (Supabase Storage list → delete) */
+async function removeFolder(prefix: string) {
+  for (let round = 0; round < 50; round++) {
+    const res = await storage(`object/list/${PHOTO_BUCKET}`, { method: "POST", body: JSON.stringify({ prefix, limit: 1000, offset: 0 }) });
+    if (!res.ok) throw new Error(`사진 목록을 읽지 못했어요. (${res.status})`);
+    const items = ((await res.json()) as { name: string; id?: string | null }[]).filter((i) => i.id !== null && i.name);
+    if (!items.length) return;
+    const del = await storage(`object/${PHOTO_BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: items.map((i) => `${prefix}/${i.name}`) }) });
+    if (!del.ok) throw new Error(`사진을 지우지 못했어요. (${del.status})`);
+  }
+}
+
+/** 예식 180일이 지난 방명록의 하객 사진을 지운다 (매일 크론). 지운 방명록 수를 돌려준다 */
+export async function purgeExpiredGuestPhotos(): Promise<number> {
+  await ensureGuestbookTables();
+  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(`
+    SELECT g."id" FROM "Guestbook" g JOIN "Reservation" r ON r."id" = g."reservationId"
+    WHERE g."guestPhotosPurgedAt" IS NULL
+      AND r."confirmDate" ~ '^\\d{4}-\\d{2}-\\d{2}$'
+      AND r."confirmDate"::date + ${GUEST_PHOTO_RETENTION_DAYS} < (NOW() AT TIME ZONE 'Asia/Seoul')::date
+    LIMIT 50
+  `);
+  let done = 0;
+  for (const { id } of rows) {
+    try {
+      await removeFolder(`gp/${id.toLowerCase()}`);
+      await prisma.guestbookEntry.updateMany({ where: { guestbookId: id }, data: { photos: "[]" } });
+      await prisma.guestbook.update({ where: { id }, data: { guestPhotosPurgedAt: new Date() } });
+      done++;
+    } catch (e) {
+      console.error("[guestbook] guest photo purge failed", id, e);
+    }
+  }
+  return done;
 }
 
 // ---------- 찾기·만들기 ----------

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "./ToastContext";
 import { shrinkToJpeg } from "@/lib/imageShrink";
 import {
-  createGuestbookPhotoUploads, deleteGuestEntry, resendSetupNotice, revokeMarketing, saveThanksPage, sendThanksNow,
+  createGuestbookPhotoUploads, deleteGuestEntry, deleteGuestPhoto, resendSetupNotice, revokeMarketing, saveThanksPage, sendThanksNow,
 } from "@/lib/guestbookActions";
 
 export interface GuestbookManagerProps {
@@ -21,7 +21,10 @@ export interface GuestbookManagerProps {
   entries: {
     id: string; time: string; side: string; name: string; phone: string; message: string;
     privacy: boolean; marketing: boolean; thanks: string; phoneDeleted: boolean;
+    /** 하객이 올린 예식 사진 */
+    photos: { path: string; url: string }[];
   }[];
+  guestPhotoRetentionDays: number;
   /** 감사 인사를 받을 번호 수 (동의 + 아직 못 받음, 같은 번호는 1명) */
   targetCount: number;
   /** 신랑신부 직접 결제·발송 내역 (최근 순) */
@@ -168,7 +171,7 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
               <button type="button" onClick={() => copy(p.urls.guest)} style={{ ...outlineBtn, height: 30, fontSize: 12 }}>복사</button>
             </div>
             <div style={{ fontSize: 12, color: "#8C8188", lineHeight: 1.6 }}>
-              태블릿 화면은 예식 동안 화면이 꺼지지 않게 해 두고, 방명록 수가 30초마다 바뀌어요. 이미지는 새 탭에서 보이고, 그 화면의 [이미지로 저장]으로 받을 수 있어요. 사진을 올리지 않으면 예시 사진이 나와요.
+              태블릿 화면은 예식 동안 화면이 꺼지지 않게 해 두고, 방명록 수가 30초마다 바뀌어요. 이미지는 새 탭에서 보이고, 그 화면의 [이미지로 저장]으로 받을 수 있어요. 사진을 올리지 않으면 사진 자리에 웨딩버틀러 로고가 나와요.
             </div>
           </div>
         </div>
@@ -197,7 +200,7 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
       <section style={card}>
         <h2 style={h2}>감사 인사 페이지</h2>
         <p style={sub}>하객이 알림톡 버튼을 누르면 열리는 화면이에요. 신랑신부가 올린 내용이 여기에도 보여요. 관리자는 보낸 뒤에도 고칠 수 있어요.</p>
-        <div style={{ fontSize: 12.5, fontWeight: 600, color: "#6E646A", marginBottom: 8 }}>사진 (최대 {MAX_PHOTOS}장, 첫 장이 대표 사진 · 태블릿 화면에도 쓰여요, 없으면 태블릿은 예시 사진)</div>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: "#6E646A", marginBottom: 8 }}>사진 (최대 {MAX_PHOTOS}장, 첫 장이 대표 사진 · 태블릿 화면에도 쓰여요, 없으면 태블릿은 웨딩버틀러 로고)</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
           {photos.map((ph, i) => (
             <div key={ph.path} style={{ width: 96 }}>
@@ -240,7 +243,9 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
           <div style={stat}>신랑측 / 신부측<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{bySide("신랑측")} / {bySide("신부측")}</b></div>
           <div style={stat}>감사 인사 받을 번호<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{p.targetCount}명</b></div>
           <div style={stat}>마케팅 동의<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{marketingCount}명</b></div>
+          <div style={stat}>하객이 올린 사진<b style={{ display: "block", fontSize: 19, color: "#413A3E" }}>{p.entries.reduce((n, e) => n + e.photos.length, 0)}장</b></div>
         </div>
+        <p style={{ ...sub, marginTop: -4 }}>하객이 올린 예식 사진은 신랑신부 방명록 메뉴에서 모아 볼 수 있고, 예식 {p.guestPhotoRetentionDays}일 뒤 자동으로 지워져요. 이상한 사진은 사진의 ×로 지울 수 있어요.</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
           <a href={`/api/admin/guestbook/${encodeURIComponent(p.reservation.id)}`} style={outlineBtn}>엑셀 다운로드</a>
           <a href="/api/admin/guestbook-marketing" style={outlineBtn}>마케팅 동의자 전체 엑셀</a>
@@ -262,7 +267,22 @@ export default function GuestbookManager(p: GuestbookManagerProps) {
                     <td style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>{e.side}</td>
                     <td style={{ padding: "8px 6px", whiteSpace: "nowrap", fontWeight: 600 }}>{e.name}</td>
                     <td style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>{e.phone || (e.phoneDeleted ? <span style={{ color: "#B5A9AF" }}>삭제됨</span> : "—")}</td>
-                    <td style={{ padding: "8px 6px", maxWidth: 280, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{e.message || "—"}</td>
+                    <td style={{ padding: "8px 6px", maxWidth: 280, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                      {e.message || (e.photos.length ? "" : "—")}
+                      {e.photos.length > 0 && (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: e.message ? 6 : 0 }}>
+                          {e.photos.map((ph) => (
+                            <span key={ph.path} style={{ position: "relative", display: "inline-block" }}>
+                              <a href={ph.url} target="_blank" rel="noopener noreferrer">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={ph.url} alt="" style={{ width: 54, height: 54, objectFit: "cover", borderRadius: 8, display: "block" }} />
+                              </a>
+                              <button type="button" disabled={pending} aria-label="사진 지우기" onClick={() => window.confirm(`${e.name} 님이 올린 사진을 지울까요?`) && run(() => deleteGuestPhoto(e.id, ph.path))} style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: 10, border: 0, background: "#413A3E", color: "#FFFFFF", fontSize: 12, lineHeight: "20px", padding: 0, cursor: "pointer" }}>×</button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ padding: "8px 6px" }}>
                       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                         {e.privacy && <span style={tag("#E6F2EC", "#2F6B4F")}>감사</span>}
