@@ -75,6 +75,8 @@ export interface DetailReservation {
   recordPreviewUrl: string | null;
   /** QR 방명록 요약 (아직 만들지 않았으면 null) */
   guestbook: { count: number; photos: number; setupNoticed: boolean; thanksSent: boolean } | null;
+  /** 고객 후기 (축의 기록 화면 "후기" 메뉴에서 씀. 없으면 null) */
+  review: { rating: number; side: string; body: string; consent: boolean; published: boolean } | null;
   paymentLinks: DetailPaymentLink[];
   cashReceipts: CashReceiptRow[];
   notes: DetailNote[];
@@ -678,6 +680,27 @@ export default function ReservationDetail({
             </div>
             <Link href={`/reservations/${reservation.id}/guestbook`} target="_blank" rel="noopener" style={{ ...outlineBtn, display: "inline-flex", alignItems: "center" }}>
               방명록 관리
+            </Link>
+          </section>
+        )}
+
+        {/* 6. 고객 후기 (고객이 쓴 경우만) */}
+        {reservation.review && (
+          <section style={{ ...card, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 40, height: 40, flex: "0 0 40px", borderRadius: 12, background: "#F6F3F5", display: "flex", alignItems: "center", justifyContent: "center", color: "#8A3F61" }}>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="m10 2.9 2.1 4.4 4.8.6-3.5 3.3.9 4.8L10 13.7 5.7 16l.9-4.8L3.1 7.9l4.8-.6L10 2.9Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <div style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13, lineHeight: 1.55 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: "#413A3E" }}>
+                고객 후기 <span style={{ color: "#D27096", letterSpacing: 1 }}>{"★★★★★".slice(0, reservation.review.rating)}{"☆☆☆☆☆".slice(0, 5 - reservation.review.rating)}</span>
+              </div>
+              <div style={{ color: "#5E5459", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reservation.review.side} · {reservation.review.body}</div>
+              <span style={{ color: "#8C8188" }}>{reservation.review.published ? "홈페이지에 올림" : reservation.review.consent ? "소개 동의 · 올리기 전" : "소개 동의 안 함"}</span>
+            </div>
+            <Link href="/reviews?tab=all" style={{ ...outlineBtn, display: "inline-flex", alignItems: "center" }}>
+              후기 관리
             </Link>
           </section>
         )}

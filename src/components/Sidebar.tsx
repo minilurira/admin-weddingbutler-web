@@ -136,6 +136,15 @@ const navItems = [
     ),
   },
   {
+    href: "/reviews",
+    label: "고객 후기",
+    icon: (
+      <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+        <path d="m10 2.9 2.1 4.4 4.8.6-3.5 3.3.9 4.8L10 13.7 5.7 16l.9-4.8L3.1 7.9l4.8-.6L10 2.9Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
     href: "/ads",
     label: "광고",
     icon: (
@@ -152,7 +161,7 @@ const GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "", hrefs: ["/dashboard"] },
   { title: "예약", hrefs: ["/reservations", "/calendar", "/invitation-orders"] },
   { title: "예식 운영", hrefs: ["/butlers", "/records", "/messages"] },
-  { title: "마케팅", hrefs: ["/ads", "/analytics"] },
+  { title: "마케팅", hrefs: ["/ads", "/analytics", "/reviews"] },
   { title: "경영·설정", hrefs: ["/finance", "/admins", "/errors"] },
   { title: "보안관리", hrefs: ["/security"] },
 ];
