@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { autoDisplayName, autoTag, ensureReviewTables } from "@/lib/reviews";
+import { autoDisplayName, autoTag, ensureReviewTables, reviewPhotoItems } from "@/lib/reviews";
 import ReviewList, { type ReviewRowData } from "@/components/ReviewList";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +44,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: { ta
     autoName: autoDisplayName(rv.reservation, rv.side),
     autoTag: autoTag(rv.reservation),
     updatedAt: stamp(rv.updatedAt),
+    photos: reviewPhotoItems(rv.photos).map((p) => p.url),
   }));
   const avg = reviews.length ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1) : null;
 

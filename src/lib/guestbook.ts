@@ -287,14 +287,19 @@ const EXT_BY_TYPE: Record<string, string> = { "image/jpeg": "jpg", "image/png": 
 
 /** 사진마다 새 경로와 서명된 업로드 주소(2시간)를 만든다. 브라우저가 그 주소로 바로 올린다. */
 export async function createPhotoUploads(guestbookId: string, files: { type: string; size: number }[]) {
-  if (!files.length || files.length > MAX_PHOTOS) throw new Error(`사진은 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+  return createUploadsIn(`g/${guestbookId.toLowerCase()}`, files, MAX_PHOTOS);
+}
+
+/** 같은 공개 버킷(thanks-photos)의 다른 폴더(prefix)에 올릴 업로드 주소를 만든다. 고객 후기 사진(rv/<예약>)도 쓴다 */
+export async function createUploadsIn(prefix: string, files: { type: string; size: number }[], max: number) {
+  if (!files.length || files.length > max) throw new Error(`사진은 ${max}장까지 올릴 수 있어요.`);
   await ensureBucket();
   const { url } = storageConfig();
   return Promise.all(files.map(async (f) => {
     const ext = EXT_BY_TYPE[String(f.type).toLowerCase()];
     if (!ext) throw new Error("JPG·PNG·WEBP 사진만 올릴 수 있어요.");
     if (!(f.size > 0) || f.size > MAX_PHOTO_BYTES) throw new Error("사진은 한 장에 8MB까지 올릴 수 있어요.");
-    const p = `g/${guestbookId.toLowerCase()}/${crypto.randomBytes(12).toString("hex")}.${ext}`;
+    const p = `${prefix}/${crypto.randomBytes(12).toString("hex")}.${ext}`;
     const res = await storage(`object/upload/sign/${PHOTO_BUCKET}/${p}`, { method: "POST", body: "{}" });
     if (!res.ok) throw new Error(`업로드 주소를 만들지 못했어요. (${res.status})`);
     const data = (await res.json()) as { url?: string };

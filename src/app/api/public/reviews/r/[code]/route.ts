@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRecordApiKey } from "@/lib/publicApi";
 import { loadOpenRecord, viewerOf } from "@/lib/publicRecord";
-import { customerView, ensureReviewTables, validateInput } from "@/lib/reviews";
+import { cleanReviewPhotos, createReviewUploads, customerView, ensureReviewTables, parseReviewPhotos, removeReviewPhotos, validateInput } from "@/lib/reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,29 @@ export async function PUT(req: NextRequest, { params }: { params: { code: string
     return NextResponse.json({ error: "locked", message: "홈페이지에 소개된 후기라 고칠 수 없어요. 고치거나 내리고 싶으시면 고객센터로 연락 주세요." }, { status: 409 });
   }
   const consentAt = input.consent ? before?.consentAt ?? new Date() : null;
-  const data = { rating: input.rating, side: input.side, body: input.text, consentAt };
+  const photos = cleanReviewPhotos(r.id, body.photos);
+  const data = { rating: input.rating, side: input.side, body: input.text, consentAt, photos: JSON.stringify(photos.map((path) => ({ path }))) };
   const rv = before
     ? await prisma.review.update({ where: { id: before.id }, data })
     : await prisma.review.create({ data: { ...data, reservationId: r.id, displayName: "", tag: "" } });
+  await removeReviewPhotos(parseReviewPhotos(before?.photos).filter((p) => !photos.includes(p)));
   return NextResponse.json(customerView(rv, "customer"));
+}
+
+// 사진 업로드 주소를 만든다 (브라우저가 Supabase로 바로 올린다)
+export async function POST(req: NextRequest, { params }: { params: { code: string } }) {
+  const denied = requireRecordApiKey(req);
+  if (denied) return denied;
+  const found = await openReservation(params.code, "customer");
+  if ("error" in found) return found.error;
+  await ensureReviewTables();
+  const before = await prisma.review.findUnique({ where: { reservationId: found.r.id } });
+  if (before?.publishedAt) return NextResponse.json({ error: "locked", message: "홈페이지에 소개된 후기라 고칠 수 없어요." }, { status: 409 });
+  const body = (await req.json().catch(() => ({}))) as { files?: unknown };
+  const files = Array.isArray(body.files) ? body.files.map((f) => ({ type: String(f?.type ?? ""), size: Number(f?.size ?? 0) })) : [];
+  try {
+    return NextResponse.json({ uploads: await createReviewUploads(found.r.id, files) });
+  } catch (e) {
+    return NextResponse.json({ error: "upload", message: e instanceof Error ? e.message : "사진을 올리지 못했어요." }, { status: 400 });
+  }
 }

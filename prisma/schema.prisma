@@ -364,6 +364,8 @@ model Review {
   publishedAt   DateTime?
   displayName   String      @default("")
   tag           String      @default("")
+  // [{"path": "rv/<예약번호 소문자>/<랜덤>.jpg"}] (홈페이지 Supabase 공개 버킷 thanks-photos), 최대 3장
+  photos        String      @default("[]")
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 }

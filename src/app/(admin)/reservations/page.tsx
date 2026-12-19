@@ -1,6 +1,6 @@
 import { adminPreviewUrl } from "@/lib/records";
 import { ensureGuestbookTables, parsePhotos } from "@/lib/guestbook";
-import { ensureReviewTables } from "@/lib/reviews";
+import { ensureReviewTables, reviewPhotoItems } from "@/lib/reviews";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { toRow } from "@/lib/view";
@@ -97,7 +97,7 @@ async function reviewSummary(reservationId: string): Promise<DetailReservation["
     await ensureReviewTables();
     const rv = await prisma.review.findUnique({ where: { reservationId } });
     if (!rv) return null;
-    return { rating: rv.rating, side: rv.side, body: rv.body, consent: Boolean(rv.consentAt), published: Boolean(rv.publishedAt) };
+    return { rating: rv.rating, side: rv.side, body: rv.body, consent: Boolean(rv.consentAt), published: Boolean(rv.publishedAt), photos: reviewPhotoItems(rv.photos).map((p) => p.url) };
   } catch {
     return null;
   }

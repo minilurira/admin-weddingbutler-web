@@ -22,6 +22,8 @@ export interface ReviewRowData {
   autoName: string;
   autoTag: string;
   updatedAt: string;
+  /** 사진 주소 (최대 3장) */
+  photos: string[];
 }
 
 const pill = (bg: string, color: string): React.CSSProperties => ({ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 99, background: bg, color, whiteSpace: "nowrap" });
@@ -30,6 +32,20 @@ const btn = (primary: boolean): React.CSSProperties => ({
   fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10, whiteSpace: "nowrap", cursor: "pointer",
   border: primary ? "1px solid #B0567E" : "1px solid #E9C6D6", color: primary ? "#fff" : "#8A3F61", background: primary ? "#B0567E" : "#fff",
 });
+
+/** 후기 사진 썸네일. 누르면 새 탭에서 원본을 연다 */
+export function ReviewPhotos({ urls, size = 92 }: { urls: string[]; size?: number }) {
+  return (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {urls.map((u, i) => (
+        <a key={u} href={u} target="_blank" rel="noopener noreferrer" aria-label={`후기 사진 ${i + 1} 크게 보기`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={u} alt="" style={{ width: size, height: size, objectFit: "cover", borderRadius: 10, border: "1px solid #EEE6EA", display: "block" }} />
+        </a>
+      ))}
+    </div>
+  );
+}
 
 export const stars = (n: number) => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
 
@@ -68,6 +84,7 @@ function Row({ r }: { r: ReviewRowData }) {
         <Link href={`/reservations/${r.reservationId}`} style={{ color: "#8A3F61", textDecoration: "underline" }}>{r.reservationId}</Link> · {r.date} · {r.plan} · {r.venue} · {r.updatedAt}
       </div>
       <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7, whiteSpace: "pre-wrap", color: "#3A2E33" }}>{r.body}</p>
+      {r.photos.length > 0 && <ReviewPhotos urls={r.photos} />}
       {r.consent && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <span style={{ fontSize: 12, color: "#8C8188", flex: "0 0 auto" }}>홈페이지 표시</span>
