@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { NAME_MAX, TAG_MAX, ensureReviewTables } from "@/lib/reviews";
+import { NAME_MAX, TAG_MAX, ensureReviewTables, parseReviewPhotos, removeReviewPhotos } from "@/lib/reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   if (!(await getServerSession(authOptions))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   await ensureReviewTables();
-  await prisma.review.deleteMany({ where: { id: params.id } });
+  const rv = await prisma.review.findUnique({ where: { id: params.id } });
+  if (!rv) return NextResponse.json({ ok: true });
+  await prisma.review.delete({ where: { id: rv.id } });
+  await removeReviewPhotos(parseReviewPhotos(rv.photos));
   return NextResponse.json({ ok: true });
 }

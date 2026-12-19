@@ -7,6 +7,7 @@ import ButlerAssign from "./ButlerAssign";
 import ExtraGuestClaim from "./ExtraGuestClaim";
 import MessageHistory from "./MessageHistory";
 import Link from "next/link";
+import { ReviewPhotos } from "./ReviewList";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { calcConfirm, ENVELOPE_MODE_NAME, envelopeModeName, eventDiscount, EXTRA_BUTLER_FEE, onsiteAmount, PAYMENT_TYPES, paymentLinkDefaultAmount, paymentTypeName, planMeta, requestedTotal, resolvePaymentType, won, type EnvelopeMode, type PaymentType } from "@/lib/pricing";
@@ -76,7 +77,7 @@ export interface DetailReservation {
   /** QR 방명록 요약 (아직 만들지 않았으면 null) */
   guestbook: { count: number; photos: number; setupNoticed: boolean; thanksSent: boolean } | null;
   /** 고객 후기 (축의 기록 화면 "후기" 메뉴에서 씀. 없으면 null) */
-  review: { rating: number; side: string; body: string; consent: boolean; published: boolean } | null;
+  review: { rating: number; side: string; body: string; consent: boolean; published: boolean; photos: string[] } | null;
   paymentLinks: DetailPaymentLink[];
   cashReceipts: CashReceiptRow[];
   notes: DetailNote[];
@@ -697,7 +698,8 @@ export default function ReservationDetail({
                 고객 후기 <span style={{ color: "#D27096", letterSpacing: 1 }}>{"★★★★★".slice(0, reservation.review.rating)}{"☆☆☆☆☆".slice(0, 5 - reservation.review.rating)}</span>
               </div>
               <div style={{ color: "#5E5459", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reservation.review.side} · {reservation.review.body}</div>
-              <span style={{ color: "#8C8188" }}>{reservation.review.published ? "홈페이지에 올림" : reservation.review.consent ? "소개 동의 · 올리기 전" : "소개 동의 안 함"}</span>
+              <span style={{ color: "#8C8188" }}>{reservation.review.published ? "홈페이지에 올림" : reservation.review.consent ? "소개 동의 · 올리기 전" : "소개 동의 안 함"}{reservation.review.photos.length ? ` · 사진 ${reservation.review.photos.length}장` : ""}</span>
+              {reservation.review.photos.length > 0 && <div style={{ marginTop: 8 }}><ReviewPhotos urls={reservation.review.photos} size={56} /></div>}
             </div>
             <Link href="/reviews?tab=all" style={{ ...outlineBtn, display: "inline-flex", alignItems: "center" }}>
               후기 관리

@@ -1,6 +1,6 @@
 import type { Reservation, Review } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { splitCouple } from "@/lib/guestbook";
+import { createUploadsIn, photoUrl, removePhotos, splitCouple } from "@/lib/guestbook";
 
 // 고객 후기 (서버 전용). 신랑신부가 축의 기록 주소(report.weddingbutler.co.kr/<예약번호>)의 "후기" 메뉴에서 쓰고,
 // 어드민 "후기" 메뉴에서 홈페이지 소개에 동의한 후기만 골라 홈페이지 메인 후기 영역에 올린다.
@@ -11,6 +11,37 @@ export const NAME_MAX = 10;
 export const TAG_MAX = 30;
 /** 홈페이지 메인에 한 번에 내보내는 최대 개수 (최근에 올린 순) */
 export const PUBLIC_LIMIT = 30;
+export const MAX_REVIEW_PHOTOS = 3;
+
+// ---------- 사진 (방명록 사진과 같은 공개 버킷, rv/<예약번호 소문자>/ 폴더) ----------
+
+const REVIEW_PHOTO_PATH = /^rv\/[a-z0-9-]{6,40}\/[a-f0-9]{24}\.(jpg|png|webp)$/;
+const folderOf = (reservationId: string) => `rv/${reservationId.toLowerCase()}`;
+
+export function parseReviewPhotos(raw: string | null | undefined): string[] {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    if (!Array.isArray(arr)) return [];
+    return arr.map((p) => p?.path).filter((p): p is string => typeof p === "string" && REVIEW_PHOTO_PATH.test(p)).slice(0, MAX_REVIEW_PHOTOS);
+  } catch {
+    return [];
+  }
+}
+
+/** 이 예약 폴더 안의 경로만 받는다 */
+export function cleanReviewPhotos(reservationId: string, paths: unknown): string[] {
+  if (!Array.isArray(paths)) return [];
+  const prefix = `${folderOf(reservationId)}/`;
+  return Array.from(new Set(paths.filter((p): p is string => typeof p === "string" && REVIEW_PHOTO_PATH.test(p) && p.startsWith(prefix)))).slice(0, MAX_REVIEW_PHOTOS);
+}
+
+export const reviewPhotoItems = (raw: string) => parseReviewPhotos(raw).map((path) => ({ path, url: photoUrl(path) }));
+
+export function createReviewUploads(reservationId: string, files: { type: string; size: number }[]) {
+  return createUploadsIn(folderOf(reservationId), files, MAX_REVIEW_PHOTOS);
+}
+
+export { removePhotos as removeReviewPhotos };
 
 const DDL = [
   `CREATE TABLE IF NOT EXISTS "Review" (
@@ -27,11 +58,12 @@ const DDL = [
   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`,
   `CREATE INDEX IF NOT EXISTS "Review_publishedAt_idx" ON "Review"("publishedAt")`,
+  `ALTER TABLE "Review" ADD COLUMN IF NOT EXISTS "photos" TEXT NOT NULL DEFAULT '[]'`,
 ];
 
 let ready: Promise<void> | null = null;
 
-/** Review 표가 없으면 만든다 (prisma/migrations/20261219090000_review 와 같은 문장) */
+/** Review 표가 없으면 만든다 (prisma/migrations/20261219090000_review, 20261219100000_review_photos 와 같은 문장) */
 export function ensureReviewTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {
@@ -95,12 +127,13 @@ export function customerView(rv: Review | null, viewer: "customer" | "admin") {
   return {
     state: "ok" as const,
     review: rv
-      ? { rating: rv.rating, side: rv.side, body: rv.body, consent: Boolean(rv.consentAt), published: Boolean(rv.publishedAt), updatedAt: rv.updatedAt.toISOString() }
+      ? { rating: rv.rating, side: rv.side, body: rv.body, consent: Boolean(rv.consentAt), published: Boolean(rv.publishedAt), updatedAt: rv.updatedAt.toISOString(), photoItems: reviewPhotoItems(rv.photos) }
       : null,
     // 관리자 미리보기는 보기만 한다. 홈페이지에 올린 뒤에는 고객도 고칠 수 없다
     editable: viewer === "customer" && !rv?.publishedAt,
     bodyMin: BODY_MIN,
     bodyMax: BODY_MAX,
+    maxPhotos: MAX_REVIEW_PHOTOS,
   };
 }
 
