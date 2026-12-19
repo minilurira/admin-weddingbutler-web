@@ -7,7 +7,7 @@ import { OTP_MAX_ATTEMPTS, OTP_MAX_SENDS_PER_HOUR, OTP_TTL_MS, maskPhone, planCo
 import { sendSms } from "@/lib/sms";
 import { thanksSummary } from "@/lib/guestbookSend";
 import {
-  MESSAGE_MAX, cleanPhotoPaths, cleanText, coupleNames, createPhotoUploads, entryView, getOrCreateGuestbook, parsePhotos, photoUrl, publicInfo,
+  GUEST_PHOTO_RETENTION_DAYS, MESSAGE_MAX, cleanPhotoPaths, parseGuestPhotos, cleanText, coupleNames, createPhotoUploads, entryView, getOrCreateGuestbook, parsePhotos, photoUrl, publicInfo,
   removePhotos, setupEditable, weddingStarted, type GuestbookWithReservation,
 } from "@/lib/guestbook";
 
@@ -54,6 +54,9 @@ export async function coupleView(g: GuestbookWithReservation, phase: Found["phas
     thanksSent: Boolean(g.thanksSentAt),
     started,
     entries: entries.map(entryView),
+    // 하객이 올린 예식 사진 (올린 순서). 예식 180일 뒤 지워진다
+    guestPhotos: entries.flatMap((e) => parseGuestPhotos(e.photos).map((p) => ({ entryId: e.id, name: e.name, side: e.side, path: p.path, url: photoUrl(p.path) }))),
+    guestPhotoRetentionDays: GUEST_PHOTO_RETENTION_DAYS,
     guestbookCode: g.code,
     // 감사 인사 직접 보내기(결제·테스트 발송) 요약. 예식이 시작된 뒤에만
     thanks: started ? await thanksSummary(g, viewer) : null,

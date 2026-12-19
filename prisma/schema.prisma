@@ -385,6 +385,8 @@ model Guestbook {
   brideName     String           @default("")
   setupNoticeAt DateTime?
   thanksSentAt  DateTime?
+  // 하객이 올린 예식 사진을 예식 180일 뒤 지운 시각
+  guestPhotosPurgedAt DateTime?
   entries       GuestbookEntry[]
   accesses      GuestbookAccess[]
   thanksOrders  GuestbookThanksOrder[]
@@ -445,6 +447,8 @@ model GuestbookEntry {
   thanksStatus       String    @default("")
   thanksAt           DateTime?
   phoneDeletedAt     DateTime?
+  // 하객이 올린 예식 사진 [{path}] JSON (최대 5장, 버킷 thanks-photos gp/<방명록 id>/, 예식 180일 뒤 삭제)
+  photos             String    @default("[]")
   createdAt          DateTime  @default(now())
 
   @@index([guestbookId, createdAt])

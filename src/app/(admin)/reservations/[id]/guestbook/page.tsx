@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { prisma } from "@/lib/prisma";
 import {
-  DEFAULT_THANKS_MESSAGE, coupleNames, getOrCreateGuestbook, guestUrl, parsePhotos, photoUrl, setupUrl, tabletImageUrl, tabletUrl, thanksUrl, writeState,
+  DEFAULT_THANKS_MESSAGE, GUEST_PHOTO_RETENTION_DAYS, coupleNames, parseGuestPhotos, getOrCreateGuestbook, guestUrl, parsePhotos, photoUrl, setupUrl, tabletImageUrl, tabletUrl, thanksUrl, writeState,
 } from "@/lib/guestbook";
 import { thanksTargets } from "@/lib/guestbookSend";
 import { adminPreviewUrl } from "@/lib/records";
@@ -72,7 +72,9 @@ export default async function GuestbookPage({ params }: { params: { id: string }
       marketing: Boolean(e.marketingConsentAt),
       thanks: e.thanksStatus,
       phoneDeleted: Boolean(e.phoneDeletedAt),
+      photos: parseGuestPhotos(e.photos).map((ph) => ({ path: ph.path, url: photoUrl(ph.path) })),
     })),
+    guestPhotoRetentionDays: GUEST_PHOTO_RETENTION_DAYS,
     targetCount: targetPhones.size,
     // 신랑신부가 방명록 메뉴에서 직접 결제하고 보낸 내역
     orders: orders.map((o) => {
