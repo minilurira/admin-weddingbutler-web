@@ -121,7 +121,8 @@ export const newEntryToken = () => crypto.randomBytes(9).toString("base64url");
 
 export const guestUrl = (code: string) => `${homepageUrl()}/g/${code}`;
 export const tabletUrl = (code: string) => `${homepageUrl()}/g/${code}/tablet`;
-export const tabletImageUrl = (code: string, orientation: "landscape" | "portrait") => `${homepageUrl()}/g/${code}/tablet/image?o=${orientation}`;
+// 태블릿 이미지(가로·세로)를 브라우저에서 바로 보여 주는 화면. 그 화면의 [이미지로 저장]으로 PNG를 받는다
+export const tabletImageUrl = (code: string, orientation: "landscape" | "portrait") => `${homepageUrl()}/g/${code}/tablet/preview?o=${orientation}`;
 /** 신랑신부가 사진·감사 문구를 올리는 곳 = 축의 기록 주소(예약번호)의 "방명록" 메뉴 */
 export const setupUrl = (reservationId: string) => customerUrl(reservationId);
 export const thanksUrl = (token: string) => `${homepageUrl()}/t/${token}`;
