@@ -211,9 +211,8 @@ export async function sendReminderAlimtalk(kind: ReminderKind, payload: Alimtalk
     ...buildVariables(payload),
     "#{paidAmount}": `${payload.paidAmount.toLocaleString("ko-KR")}원`,
     "#{balanceAmount}": onsiteAmountText(payload.balanceAmount),
-    // 축의 기록 링크(report.weddingbutler.co.kr/#{recordCode}). 코드는 예약번호라 기록을 언제 만들어도 같은 주소가 열린다.
-    // 당일 안내 + 7일 전 안내(인계받을 분 입력 버튼, 2026-12-22 새 템플릿). 템플릿에 없으면 onlyTemplateVariables가 뺀다.
-    "#{recordCode}": payload.reservationId,
+    // 당일 안내의 축의 기록 링크(report.weddingbutler.co.kr/#{recordCode}). 코드는 예약번호라 기록을 언제 만들어도 같은 주소가 열린다.
+    ...(kind === "day" ? { "#{recordCode}": payload.reservationId } : {}),
     // 7일 전 안내 표의 "버틀러" 칸: 확정 버틀러 인원 (2026-11-21 루리님 결정). 템플릿에 없으면 위에서 빠진다.
     "#{confirmButlers}": payload.butlers ? `${payload.butlers}명` : "추후 안내",
   });
@@ -434,6 +433,34 @@ export const sendButlerCancelAlimtalk = (reservationId: string, butlerId: string
  * 템플릿 ID는 환경변수 SOLAPI_TEMPLATE_BUTLER_DAY1로 바꿀 수 있다. */
 export const sendButlerDayBeforeAlimtalk = (reservationId: string, butlerId: string, phone: string, variables: Record<string, string>, fallbackText: string) =>
   sendToButler("버틀러 1일 전 안내", process.env.SOLAPI_TEMPLATE_BUTLER_DAY1 || "KA01TP261127005500580HIYrxpvMOVx", reservationId, butlerId, phone, variables, fallbackText);
+
+/** 축의금 인계받을 분 입력 안내 — 고객에게 (예식 7일 전 크론, 아직 입력하지 않은 예약만). 본문은 src/lib/handoverText.ts.
+ * 템플릿 ID는 환경변수 SOLAPI_TEMPLATE_HANDOVER_REQUEST. 없으면 같은 내용을 문자(LMS)로 보낸다. 버튼 링크는 https://report.weddingbutler.co.kr/#{recordCode}. */
+export async function sendHandoverRequestAlimtalk(reservationId: string, phone: string, variables: Record<string, string>, fallbackText: string): Promise<{ sent: boolean; detail: string }> {
+  const svc = client();
+  const from = process.env.SOLAPI_SENDER_PHONE;
+  const pfId = process.env.SOLAPI_PF_ID;
+  const templateId = process.env.SOLAPI_TEMPLATE_HANDOVER_REQUEST || "";
+  const useTemplate = Boolean(templateId && pfId);
+  const log = (outcome: { status: "sent" | "failed" | "skipped"; detail?: string }, groupId?: string) =>
+    useTemplate ? logKakao(reservationId, "인계받을 분 안내", phone, templateId, variables, outcome, false, groupId)
+      : recordMessage({ reservationId, kind: "인계받을 분 안내", channel: "문자", recipient: phone, content: fallbackText, status: outcome.status, detail: outcome.detail });
+  if (!svc || !from) {
+    await log({ status: "skipped", detail: "솔라피 설정이 없어 보내지 않았습니다." });
+    return { sent: false, detail: "미설정" };
+  }
+  try {
+    const result = await svc.send({ to: digitsOnly(phone), from, text: fallbackText, ...(useTemplate ? { kakaoOptions: { pfId: pfId!, templateId, variables: await onlyTemplateVariables(templateId, variables), disableSms: false } } : {}) });
+    logSendResult(reservationId, result);
+    const reason = failureFor(result, phone);
+    await log(reason ? { status: "failed", detail: reason } : { status: "sent" }, result.groupInfo.groupId);
+    return reason ? { sent: false, detail: reason } : { sent: true, detail: useTemplate ? "알림톡" : "문자" };
+  } catch (err) {
+    logError(`[alimtalk] Solapi handover-request send failed for ${reservationId}`, err);
+    await log({ status: "failed", detail: err instanceof Error ? err.message : "전송 실패" });
+    return { sent: false, detail: "전송 실패" };
+  }
+}
 
 /** 축의 기록 링크 안내 — 고객에게. 언제 보낼지는 src/lib/recordActions.ts(sendRecordLink).
  * 템플릿 ID는 환경변수 SOLAPI_TEMPLATE_RECORD_LINK로 바꿀 수 있다. 버튼 링크는 https://report.weddingbutler.co.kr/#{recordCode}. 카카오가 거절해도 text가 문자로 대신 간다. */

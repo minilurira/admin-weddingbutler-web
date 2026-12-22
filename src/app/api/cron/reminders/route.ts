@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { calcConfirm, planBaseOf } from "@/lib/pricing";
 import { formatWishDateLabel, pad2 } from "@/lib/format";
-import { sendReminderAlimtalk, type ReminderKind } from "@/lib/alimtalk";
+import { sendHandoverRequestAlimtalk, sendReminderAlimtalk, type ReminderKind } from "@/lib/alimtalk";
+import { ensureGuestbookTables } from "@/lib/guestbook";
+import { readHandover } from "@/lib/handover";
+import { handoverRequestText, handoverRequestVariables } from "@/lib/handoverText";
 import { sendNewReservationKakaoWorkNotice } from "@/lib/kakaowork";
 
 export const dynamic = "force-dynamic";
@@ -65,10 +68,36 @@ export async function GET(req: NextRequest) {
     lines.push(`${r.id} ${r.customer} · ${result.detail}`);
   }
 
+  // 7일 전: 축의금 인계받을 분을 아직 입력하지 않은 예약에 따로 안내 (7일 전 안내와 별도 알림톡, 루리 결정 2026-12-22)
+  if (kind === "7d") lines.push(...(await sendHandoverRequests(targetDate)));
+
   if (lines.length > 0) {
     await sendNewReservationKakaoWorkNotice(
       [`${kind === "7d" ? "예식 7일 전" : "예식 당일"} 안내 알림톡 (${targetDate})`, ...lines].join("\n")
     );
   }
   return NextResponse.json({ kind, targetDate, results: lines });
+}
+
+const HANDOVER_NOTE = "[자동] 인계받을 분 안내";
+
+async function sendHandoverRequests(targetDate: string): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    await ensureGuestbookTables();
+    const reservations = await prisma.reservation.findMany({
+      where: { status: "확정", confirmDate: targetDate },
+      include: { notes: { where: { text: { startsWith: HANDOVER_NOTE } }, select: { id: true } }, guestbook: { select: { handover: true } } },
+    });
+    for (const r of reservations) {
+      if (r.notes.length > 0) continue;
+      if (readHandover(r.guestbook, r).every((p) => p.name)) continue; // 이미 모두 입력
+      const result = await sendHandoverRequestAlimtalk(r.id, r.phone, handoverRequestVariables(r), handoverRequestText(r));
+      if (result.sent) await prisma.note.create({ data: { reservationId: r.id, text: `${HANDOVER_NOTE} 발송 (${result.detail})` } });
+      out.push(`${r.id} ${r.customer} · 인계받을 분 안내 ${result.detail}`);
+    }
+  } catch (err) {
+    out.push(`인계받을 분 안내 오류: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return out;
 }

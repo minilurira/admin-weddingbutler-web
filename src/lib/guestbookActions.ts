@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { MESSAGE_MAX, cleanPhotoPaths, parseGuestPhotos, cleanText, createPhotoUploads, ensureGuestbookTables, getOrCreateGuestbook, parsePhotos, removePhotos } from "@/lib/guestbook";
 import { sendGuestThanks, sendSetupNotice } from "@/lib/guestbookSend";
 import { buildHandover, handoverLabel } from "@/lib/handover";
+import { handoverRequestText, handoverRequestVariables } from "@/lib/handoverText";
+import { sendHandoverRequestAlimtalk } from "@/lib/alimtalk";
 
 async function requireSession() {
   const session = await getServerSession(authOptions);
@@ -107,4 +109,16 @@ export async function saveHandoverByAdmin(reservationId: string, people: { side:
   if (label) await prisma.recordLink.updateMany({ where: { reservationId, receiverLabel: "" }, data: { receiverLabel: label } });
   revalidate(reservationId);
   return { message: "인계받을 분을 저장했습니다." };
+}
+
+/** 인계받을 분 입력 안내를 지금 보낸다 (예약 상세 카드의 버튼. 7일 전 자동 발송이 지난 예약 등) */
+export async function sendHandoverRequestNow(reservationId: string) {
+  await requireSession();
+  const r = await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } });
+  if (r.status !== "확정") throw new Error("확정된 예약에만 보낼 수 있어요.");
+  const res = await sendHandoverRequestAlimtalk(r.id, r.phone, handoverRequestVariables(r), handoverRequestText(r));
+  if (!res.sent) throw new Error(`보내지 못했습니다 (${res.detail}).`);
+  await prisma.note.create({ data: { reservationId: r.id, text: `인계받을 분 안내 발송 (${res.detail})` } });
+  revalidate(reservationId);
+  return { message: `인계받을 분 입력 안내를 보냈습니다 (${res.detail}).` };
 }

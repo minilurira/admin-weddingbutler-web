@@ -14,7 +14,8 @@ import { resendStaffNotice, sendDayBeforeNotice } from "@/lib/assignActions";
 import { resendInviteAction } from "@/lib/butlerInviteActions";
 import { resendSetupNotice } from "@/lib/guestbookActions";
 import { sendRecordLink } from "@/lib/recordActions";
-import { sendClaimLinkAlimtalk, sendPaymentLinkAlimtalk } from "@/lib/alimtalk";
+import { sendClaimLinkAlimtalk, sendHandoverRequestAlimtalk, sendPaymentLinkAlimtalk } from "@/lib/alimtalk";
+import { handoverRequestText, handoverRequestVariables } from "@/lib/handoverText";
 import { sendSmsWithGroup } from "@/lib/sms";
 import { ensureInviteTable } from "@/lib/butlerInvite";
 
@@ -95,6 +96,9 @@ async function blockedReason(log: { kind: string; reservationId: string; variabl
     }
     case "감사 페이지 안내":
       return r.status === "확정" ? null : "확정된 예약에만 보낼 수 있어요.";
+    case "인계받을 분 안내":
+      if (r.status !== "확정") return "확정된 예약에만 보낼 수 있어요.";
+      return past ? "예식이 지난 예약이라 다시 보낼 수 없어요." : null;
     case "축의 기록 안내":
       return null; // 기록이 게시 전이거나 기한이 지났으면 보낼 때 알려 준다
     case "결제 링크":
@@ -213,6 +217,12 @@ export async function resendMessage(id: string): Promise<{ ok: boolean; message:
         const res = await sendRecordLink(rid, log.channel === "문자" ? "sms" : "alimtalk");
         if (!res.ok) return { ok: false, message: res.message };
         message = res.message;
+        break;
+      }
+      case "인계받을 분 안내": {
+        const res = await sendHandoverRequestAlimtalk(rid, r!.phone, handoverRequestVariables(r!), handoverRequestText(r!));
+        if (!res.sent) return { ok: false, message: `보내지 못했습니다 (${res.detail}).` };
+        message = `인계받을 분 안내를 다시 보냈습니다 (${res.detail}).`;
         break;
       }
       case "결제 링크":

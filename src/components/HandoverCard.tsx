@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveHandoverByAdmin } from "@/lib/guestbookActions";
+import { saveHandoverByAdmin, sendHandoverRequestNow } from "@/lib/guestbookActions";
 import type { HandoverPerson } from "@/lib/handover";
 import { useToast } from "./ToastContext";
 
@@ -21,6 +21,19 @@ export default function HandoverCard({ reservationId, people, savedAt, card }: {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(people);
   const filled = people.some((p) => p.name);
+
+  async function sendRequest() {
+    if (!window.confirm("고객에게 인계받을 분 입력 안내를 보낼까요?")) return;
+    setBusy(true);
+    try {
+      toast((await sendHandoverRequestNow(reservationId)).message);
+      router.refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "보내지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function set(i: number, key: "name" | "relation" | "phone", value: string) {
     setDraft((d) => d.map((p, j) => (j === i ? { ...p, [key]: value } : p)));
@@ -44,6 +57,9 @@ export default function HandoverCard({ reservationId, people, savedAt, card }: {
     <section style={card}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 800, flex: 1 }}>축의금 인계받을 분</h2>
+        {!editing && !people.every((p) => p.name) && (
+          <button type="button" style={btn} disabled={busy} onClick={sendRequest}>입력 안내 보내기</button>
+        )}
         {!editing && (
           <button type="button" style={btn} onClick={() => { setDraft(people); setEditing(true); }}>
             {filled ? "고치기" : "직접 입력"}
@@ -51,7 +67,7 @@ export default function HandoverCard({ reservationId, people, savedAt, card }: {
         )}
       </div>
       <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "#A79BA1" }}>
-        신랑신부가 축의 기록 주소에서 예식 시작 전까지 입력해요.{savedAt ? ` 마지막 저장 ${savedAt}` : ""}
+        신랑신부가 축의 기록 주소에서 예식 시작 전까지 입력해요. 예식 7일 전에 미입력이면 입력 안내가 자동으로 가요.{savedAt ? ` 마지막 저장 ${savedAt}` : ""}
       </p>
 
       {!editing && (
