@@ -5,6 +5,8 @@ import type { CashReceiptRow } from "@/lib/cashReceipt";
 import ManualAlimtalk from "./ManualAlimtalk";
 import ButlerAssign from "./ButlerAssign";
 import ExtraGuestClaim from "./ExtraGuestClaim";
+import HandoverCard from "./HandoverCard";
+import type { HandoverPerson } from "@/lib/handover";
 import MessageHistory from "./MessageHistory";
 import Link from "next/link";
 import { ReviewPhotos } from "./ReviewList";
@@ -76,6 +78,8 @@ export interface DetailReservation {
   recordPreviewUrl: string | null;
   /** QR 방명록 요약 (아직 만들지 않았으면 null) */
   guestbook: { count: number; photos: number; setupNoticed: boolean; thanksSent: boolean } | null;
+  /** 축의금 인계받을 분 (확정 예약만, 아니면 null). 신랑신부가 축의 기록 주소에서 입력 */
+  handover: { people: HandoverPerson[]; savedAt: string } | null;
   /** 고객 후기 (축의 기록 화면 "후기" 메뉴에서 씀. 없으면 null) */
   review: { rating: number; side: string; body: string; consent: boolean; published: boolean; photos: string[] } | null;
   paymentLinks: DetailPaymentLink[];
@@ -529,6 +533,9 @@ export default function ReservationDetail({
 
         {/* 버틀러 배정: 필요한 인원만큼 실제 버틀러를 정한다 */}
         <ButlerAssign reservationId={reservation.id} required={parsedFields.butlers} cancelled={isCancelled} card={card} />
+
+        {/* 예식 후 축의금을 인계받을 분 (신랑신부 입력, 확정 예약만) */}
+        {reservation.handover && <HandoverCard reservationId={reservation.id} people={reservation.handover.people} savedAt={reservation.handover.savedAt} card={card} />}
 
         {/* 예식 후 추가 하객 차액 청구 */}
         {!isCancelled && <ExtraGuestClaim reservationId={reservation.id} card={card} />}
