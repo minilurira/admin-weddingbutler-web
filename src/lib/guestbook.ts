@@ -92,11 +92,13 @@ const DDL = [
   `CREATE INDEX IF NOT EXISTS "GuestbookThanksOrder_guestbookId_createdAt_idx" ON "GuestbookThanksOrder"("guestbookId", "createdAt")`,
   `ALTER TABLE "GuestbookEntry" ADD COLUMN IF NOT EXISTS "photos" TEXT NOT NULL DEFAULT '[]'`,
   `ALTER TABLE "Guestbook" ADD COLUMN IF NOT EXISTS "guestPhotosPurgedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Guestbook" ADD COLUMN IF NOT EXISTS "handover" TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE "Guestbook" ADD COLUMN IF NOT EXISTS "handoverAt" TIMESTAMP(3)`,
 ];
 
 let ready: Promise<void> | null = null;
 
-/** Guestbook·GuestbookEntry·GuestbookAccess·GuestbookThanksOrder 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access, 20261206150000_guestbook_thanks_order, 20261219100000_guestbook_guest_photos 와 같은 문장) */
+/** Guestbook·GuestbookEntry·GuestbookAccess·GuestbookThanksOrder 표가 없으면 만든다 (prisma/migrations/20261206100000_guestbook, 20261206120000_guestbook_access, 20261206150000_guestbook_thanks_order, 20261219100000_guestbook_guest_photos, 20261222100000_guestbook_handover 와 같은 문장) */
 export function ensureGuestbookTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {

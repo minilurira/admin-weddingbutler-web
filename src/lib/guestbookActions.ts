@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MESSAGE_MAX, cleanPhotoPaths, parseGuestPhotos, cleanText, createPhotoUploads, ensureGuestbookTables, getOrCreateGuestbook, parsePhotos, removePhotos } from "@/lib/guestbook";
 import { sendGuestThanks, sendSetupNotice } from "@/lib/guestbookSend";
+import { buildHandover, handoverLabel } from "@/lib/handover";
 
 async function requireSession() {
   const session = await getServerSession(authOptions);
@@ -93,4 +94,17 @@ export async function deleteGuestPhoto(entryId: string, path: string) {
   await removePhotos([path]);
   revalidate(e.guestbook.reservationId);
   return { message: "사진을 지웠습니다." };
+}
+
+/** 축의금 인계받을 분을 관리자가 고친다 (예식이 시작된 뒤에도 가능). 축의 기록이 있고 인수자 칸이 비어 있으면 함께 채운다. */
+export async function saveHandoverByAdmin(reservationId: string, people: { side: string; name: string; relation: string; phone: string }[]) {
+  await requireSession();
+  const g = await getOrCreateGuestbook(reservationId);
+  const built = buildHandover(people, g.reservation);
+  if (!built.ok) throw new Error(built.message);
+  await prisma.guestbook.update({ where: { id: g.id }, data: { handover: built.stored, handoverAt: new Date() } });
+  const label = handoverLabel(built.people);
+  if (label) await prisma.recordLink.updateMany({ where: { reservationId, receiverLabel: "" }, data: { receiverLabel: label } });
+  revalidate(reservationId);
+  return { message: "인계받을 분을 저장했습니다." };
 }

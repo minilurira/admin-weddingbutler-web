@@ -387,6 +387,9 @@ model Guestbook {
   thanksSentAt  DateTime?
   // 하객이 올린 예식 사진을 예식 180일 뒤 지운 시각
   guestPhotosPurgedAt DateTime?
+  // 예식 후 축의금을 인계받을 분: JSON 배열 [{side,name,relation,phone}]을 암호화한 값 (src/lib/handover.ts)
+  handover      String           @default("")
+  handoverAt    DateTime?
   entries       GuestbookEntry[]
   accesses      GuestbookAccess[]
   thanksOrders  GuestbookThanksOrder[]

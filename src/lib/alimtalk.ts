@@ -211,8 +211,9 @@ export async function sendReminderAlimtalk(kind: ReminderKind, payload: Alimtalk
     ...buildVariables(payload),
     "#{paidAmount}": `${payload.paidAmount.toLocaleString("ko-KR")}원`,
     "#{balanceAmount}": onsiteAmountText(payload.balanceAmount),
-    // 당일 안내의 축의 기록 링크(report.weddingbutler.co.kr/#{recordCode}). 코드는 예약번호라 기록을 언제 만들어도 같은 주소가 열린다.
-    ...(kind === "day" ? { "#{recordCode}": payload.reservationId } : {}),
+    // 축의 기록 링크(report.weddingbutler.co.kr/#{recordCode}). 코드는 예약번호라 기록을 언제 만들어도 같은 주소가 열린다.
+    // 당일 안내 + 7일 전 안내(인계받을 분 입력 버튼, 2026-12-22 새 템플릿). 템플릿에 없으면 onlyTemplateVariables가 뺀다.
+    "#{recordCode}": payload.reservationId,
     // 7일 전 안내 표의 "버틀러" 칸: 확정 버틀러 인원 (2026-11-21 루리님 결정). 템플릿에 없으면 위에서 빠진다.
     "#{confirmButlers}": payload.butlers ? `${payload.butlers}명` : "추후 안내",
   });

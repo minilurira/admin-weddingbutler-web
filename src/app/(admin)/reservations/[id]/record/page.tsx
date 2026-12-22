@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { RETENTION_DAYS, adminPreviewUrl, customerUrl, toKstInput } from "@/lib/records";
+import { ensureGuestbookTables } from "@/lib/guestbook";
+import { handoverLabel, readHandover } from "@/lib/handover";
 import RecordEditor, { type RecordEditorProps } from "@/components/RecordEditor";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +31,17 @@ export default async function RecordPage({ params }: { params: { id: string } })
   });
   if (!r) notFound();
   const link = r.recordLink;
+  // 인수자 칸이 비어 있으면 신랑신부가 입력한 "축의금 인계받을 분"으로 채워 둔다
+  let receiverDefault = "";
+  if (!link?.receiverLabel) {
+    try {
+      await ensureGuestbookTables();
+      const g = await prisma.guestbook.findUnique({ where: { reservationId: r.id }, select: { handover: true } });
+      receiverDefault = handoverLabel(readHandover(g, r));
+    } catch {
+      receiverDefault = "";
+    }
+  }
 
   const props: RecordEditorProps = {
     reservation: {
@@ -57,7 +70,7 @@ export default async function RecordPage({ params }: { params: { id: string } })
       recordMode: (link ? link.recordMode : r.envelopeMode) === "sealed" ? ("sealed" as const) : ("opened" as const),
       handoverAt: toKstInput(link?.handoverAt ?? null),
       handoverEnvelopeCount: link?.handoverEnvelopeCount ?? 0,
-      receiverLabel: link?.receiverLabel ?? "",
+      receiverLabel: link?.receiverLabel || receiverDefault,
       staffCount: link?.staffCount || r.confirmButlers,
       videoUrl: link?.videoUrl ?? "",
       videoUrl2: link?.videoUrl2 ?? "",

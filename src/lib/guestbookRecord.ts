@@ -10,6 +10,7 @@ import {
   GUEST_PHOTO_RETENTION_DAYS, MESSAGE_MAX, cleanPhotoPaths, parseGuestPhotos, cleanText, coupleNames, createPhotoUploads, entryView, getOrCreateGuestbook, parsePhotos, photoUrl, publicInfo,
   removePhotos, setupEditable, weddingStarted, type GuestbookWithReservation,
 } from "@/lib/guestbook";
+import { buildHandover, handoverEditable, readHandover } from "@/lib/handover";
 
 // 축의 기록 주소(report.weddingbutler.co.kr/<예약번호 또는 기록 토큰>)의 "방명록" 메뉴.
 // 신랑신부가 사진·감사 문구를 올리고, 예식이 시작되면 하객 축하 메시지를 본다.
@@ -58,6 +59,12 @@ export async function coupleView(g: GuestbookWithReservation, phase: Found["phas
     guestPhotos: entries.flatMap((e) => parseGuestPhotos(e.photos).map((p) => ({ entryId: e.id, name: e.name, side: e.side, path: p.path, url: photoUrl(p.path) }))),
     guestPhotoRetentionDays: GUEST_PHOTO_RETENTION_DAYS,
     guestbookCode: g.code,
+    // 예식 후 축의금을 인계받을 분 (신랑신부가 예식 시작 전까지 입력·수정)
+    handover: {
+      people: readHandover(g, g.reservation),
+      editable: viewer === "customer" && handoverEditable(g.reservation),
+      savedAt: g.handoverAt ? g.handoverAt.toISOString() : null,
+    },
     // 감사 인사 직접 보내기(결제·테스트 발송) 요약. 예식이 시작된 뒤에만
     thanks: started ? await thanksSummary(g, viewer) : null,
   };
@@ -80,6 +87,17 @@ export async function saveCouplePage(g: GuestbookWithReservation, body: Record<s
     },
   });
   await removePhotos(before.filter((p) => !photos.some((x) => x.path === p)));
+}
+
+/** 신랑신부가 인계받을 분을 저장한다. 예식이 시작되면 409 */
+export async function saveHandover(g: GuestbookWithReservation, body: Record<string, unknown>) {
+  if (!handoverEditable(g.reservation)) {
+    return NextResponse.json({ error: "locked", message: "예식이 시작돼서 여기서는 더 고칠 수 없어요. 현장 버틀러에게 말씀해 주세요." }, { status: 409 });
+  }
+  const built = buildHandover(body.people, g.reservation);
+  if (!built.ok) return NextResponse.json({ error: "invalid", message: built.message }, { status: 400 });
+  await prisma.guestbook.update({ where: { id: g.id }, data: { handover: built.stored, handoverAt: new Date() } });
+  return NextResponse.json({ ok: true, people: built.people });
 }
 
 export { createPhotoUploads };
