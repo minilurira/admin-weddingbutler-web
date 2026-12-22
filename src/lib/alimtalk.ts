@@ -440,7 +440,7 @@ export async function sendRecordLinkAlimtalk(reservationId: string, phone: strin
   const svc = client();
   const from = process.env.SOLAPI_SENDER_PHONE;
   const pfId = process.env.SOLAPI_PF_ID;
-  const templateId = process.env.SOLAPI_TEMPLATE_RECORD_LINK || "KA01TP2611280630294006J2YnCb2965";
+  const templateId = process.env.SOLAPI_TEMPLATE_RECORD_LINK || "KA01TP261220061241920IEl06xF6m9I";
   const useTemplate = Boolean(templateId && pfId);
   const log = (outcome: { status: "sent" | "failed" | "skipped"; detail?: string }, groupId?: string) =>
     useTemplate ? logKakao(reservationId, "축의 기록 안내", phone, templateId, variables, outcome, false, groupId)
