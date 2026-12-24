@@ -131,7 +131,9 @@ export async function sendNewReservationAlimtalk(payload: AlimtalkFields): Promi
   const svc = client();
   const from = process.env.SOLAPI_SENDER_PHONE;
   const pfId = process.env.SOLAPI_PF_ID;
-  const customerTemplateId = process.env.SOLAPI_TEMPLATE_NEW_CUSTOMER;
+  // "예약 신청완료" 템플릿 (2026-12-24 검수, "별도의 유선 연락 없이 예약이 확정됩니다" 문구).
+  // 예전 환경변수 SOLAPI_TEMPLATE_NEW_CUSTOMER에는 옛 ID가 남아 있을 수 있어 읽지 않는다.
+  const customerTemplateId = process.env.SOLAPI_TEMPLATE_NEW_CUSTOMER_V2 || "KA01TP261222120206874PgzMf3aOGMo";
   const staffTemplateId = process.env.SOLAPI_TEMPLATE_NEW_STAFF;
   const staffPhones = (process.env.SOLAPI_STAFF_PHONES ?? "")
     .split(",")
