@@ -435,12 +435,12 @@ export const sendButlerDayBeforeAlimtalk = (reservationId: string, butlerId: str
   sendToButler("버틀러 1일 전 안내", process.env.SOLAPI_TEMPLATE_BUTLER_DAY1 || "KA01TP261127005500580HIYrxpvMOVx", reservationId, butlerId, phone, variables, fallbackText);
 
 /** 축의금 인계받을 분 입력 안내 — 고객에게 (예식 7일 전 크론, 아직 입력하지 않은 예약만). 본문은 src/lib/handoverText.ts.
- * 템플릿 ID는 환경변수 SOLAPI_TEMPLATE_HANDOVER_REQUEST. 없으면 같은 내용을 문자(LMS)로 보낸다. 버튼 링크는 https://report.weddingbutler.co.kr/#{recordCode}. */
+ * 템플릿 KA01TP261222130254435yvb8Ae4EFEc(2026-12-24 승인), 환경변수 SOLAPI_TEMPLATE_HANDOVER_REQUEST로 바꿀 수 있다. 카카오가 거절하면 문자로 대신 간다. 버튼 링크는 https://report.weddingbutler.co.kr/#{recordCode}. */
 export async function sendHandoverRequestAlimtalk(reservationId: string, phone: string, variables: Record<string, string>, fallbackText: string): Promise<{ sent: boolean; detail: string }> {
   const svc = client();
   const from = process.env.SOLAPI_SENDER_PHONE;
   const pfId = process.env.SOLAPI_PF_ID;
-  const templateId = process.env.SOLAPI_TEMPLATE_HANDOVER_REQUEST || "";
+  const templateId = process.env.SOLAPI_TEMPLATE_HANDOVER_REQUEST || "KA01TP261222130254435yvb8Ae4EFEc";
   const useTemplate = Boolean(templateId && pfId);
   const log = (outcome: { status: "sent" | "failed" | "skipped"; detail?: string }, groupId?: string) =>
     useTemplate ? logKakao(reservationId, "인계받을 분 안내", phone, templateId, variables, outcome, false, groupId)
