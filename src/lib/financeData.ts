@@ -23,7 +23,7 @@ function parsePayments(raw: string): Record<string, string> {
 /** 손익관리·버틀러 관리 두 화면이 함께 쓰는 데이터 */
 export async function loadFinanceData(): Promise<FinanceData> {
   await ensureFinanceTables();
-  const [reservations, cash, costs, butlers, shifts, settings, bank] = await Promise.all([
+  const [reservations, cash, costs, butlers, allShifts, settings, bank, cancelled] = await Promise.all([
     prisma.reservation.findMany({ where: { status: "확정", confirmDate: { not: "" } }, orderBy: { confirmDate: "asc" }, include: { paymentLinks: { where: { status: { in: ["sent", "paid"] } } } } }),
     prisma.financeCash.findMany(),
     prisma.financeCost.findMany({ orderBy: { date: "asc" } }),
@@ -31,7 +31,11 @@ export async function loadFinanceData(): Promise<FinanceData> {
     prisma.butlerShift.findMany({ orderBy: { date: "asc" } }),
     getFinanceSettings(),
     loadBankView(),
+    prisma.reservation.findMany({ where: { status: "취소" }, select: { id: true } }),
   ]);
+  // 취소된 예약에 남은 배정 기록은 비용·미지급·통장 예상에서 뺀다. 이미 지급 완료한 기록은 실제로 나간 돈이라 남긴다(2026-12-28 루리님 결정).
+  const cancelledIds = new Set(cancelled.map((r) => r.id));
+  const shifts = allShifts.filter((s) => s.paid || !cancelledIds.has(s.reservationId));
   const cashMap = new Map(cash.map((c) => [c.reservationId, c.amount]));
   // "현금 수령"으로 기록한 돈은 예약의 결제 금액(paidAmount)에 더해져 있어서, 카드에서 빼고 현금으로 센다
   const receivedBy = await cashReceivedBy(reservations.map((r) => r.id));
