@@ -982,8 +982,6 @@ const CSS = `
 .fin .rcp-field { grid-column:1 / -1; }
 .fin .rcp { display:flex; flex-direction:column; gap:8px; }
 .fin .rcp-attach { position:relative; align-self:flex-start; }
-.fin .rcp-menu { position:absolute; left:0; top:calc(100% + 6px); z-index:20; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 8px 24px rgba(30,20,26,.14); padding:6px; display:flex; flex-direction:column; min-width:200px; }
-.fin .rcp-menu button { text-align:left; padding:12px 14px; font-size:14.5px; font-weight:600; border-radius:10px; white-space:nowrap; }
 .fin .btn.ghost { background:#fff; color:var(--accent); border:1px solid var(--line); padding:10px 14px; }
 .fin .btn.ghost:hover { background:var(--soft); }
 .fin .rcp-list, .fin .rcp-files { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
